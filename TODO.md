@@ -351,10 +351,15 @@ Aether against avnserver. **No backward compatibility required.**
 ### Out-of-scope for v1 (queued for v2)
 
 - Watch mode (`avnsync watch` daemon).
-- TUI status display.
+- ~~TUI status display.~~ Replaced by **GUI** — see "AvnSync v2"
+  section below; `aether-ui` lands all the widgets we'd want.
 - Webhook receiver (avnserver has no webhook system).
-- Tray UI (no Aether GUI binding).
-- macOS / Windows binaries (avn is Linux-only).
+- ~~Tray UI (no Aether GUI binding).~~ The DSL exists now
+  (`aether-ui`); tray-icon specifically is still missing — see
+  "AvnSync v2" below for the upstream-ask shape.
+- ~~macOS / Windows binaries (avn is Linux-only).~~ aether-ui
+  is tri-platform (GTK4 / AppKit / Win32) and the rest of avn
+  is portable Aether. v2 can re-open the cross-platform question.
 - Auto-commit message conventions, debounce, exponential backoff,
   idle-cycle slowdown — daemon concerns.
 - MB-I (server-side auto-merge) — parallel work; v1 functions
@@ -449,6 +454,93 @@ self-contained.
 
 Filed for parallel work with AvnSync v1; doesn't block v1's
 initial CLI primitives.
+
+## AvnSync v2 — file watching + native GUI (post-v1)
+
+v1 (CLI primitives, commit `8c8e8d8`) is the foundation. v2 adds
+the two pieces that were explicitly deferred: file watching and a
+real UI. The originally-planned TUI is replaced by a **native GUI**
+now that the `aether-ui` framework exists at
+`~/scm/AetherThings/aether-ui/` — a tri-platform (GTK4 / AppKit /
+Win32) declarative widget DSL with all the widgets AvnSync needs.
+
+### What aether-ui buys us
+
+The widget surface ([README.md table](../aether-ui/README.md))
+covers everything the v2 UI would need: vstack/hstack/grid layout,
+text/textfield/button/toggle/picker/progressbar/textarea, divider
++ scrollview, plus reactive state cells (`ui_state` /
+`ui_get` / `ui_set` / `text_bound`) for auto-rerender on change.
+System integration: clipboard, alert dialogs, modal sheets,
+dark-mode detection.
+
+Built-in automation surface: aether-ui ships an in-process HTTP
+test server (AetherUIDriver) accessible via
+`enable_test_server(port, root)` or `AETHER_UI_TEST_PORT` env. The
+HTTP API exposes `/widgets`, `/widget/{id}/click | set_text |
+toggle`, `/state/{id}/set` etc. That means **driver tests for the
+v2 GUI come for free** — same paradigm as the existing
+`aether.driver_test` pattern, with `curl`-driven assertions
+against a running GUI process. Headless via `AETHER_UI_HEADLESS=1`
+for CI.
+
+### What's missing (upstream-ask for aether-ui)
+
+- **System tray / status icon.** aether-ui has no `tray_*` or
+  `status_icon_*` symbols today; the widget table covers in-window
+  widgets only. OxenSync's tray-and-popup-menu pattern can't be
+  ported verbatim. Two options: (a) file an aether-ui ask for tray
+  support (mirrors `GtkStatusIcon` / `NSStatusItem` /
+  Shell_NotifyIcon), or (b) ship v2 as a window-only app and
+  leave tray for v2.x.
+- **Desktop notifications.** aether-ui has `alert()` (modal in-app)
+  but no system-notification surface (`libnotify` /
+  `NSUserNotification` / Toast XML). Same upstream-ask shape as
+  tray. Lower priority than tray — the watch daemon's log file
+  + occasional `alert()` covers the common case.
+
+### v2 baby-commit plan (sketch — not committed work yet)
+
+  1. **Watch-mode skeleton** — `avnsync watch <local>` subcommand,
+     polling-loop scaffold (inotify wrapper TBD when
+     `std.fs.watch` lands; until then, periodic re-stat). Daemon
+     concerns (debounce, exponential backoff on push failures,
+     idle-cycle slowdown) included here.
+
+  2. **GUI binary** — sibling `avnsync_gui/` directory with its
+     own `.build.ae` + `main.ae`. Imports `aether_ui` plus the
+     shared sync logic refactored out of v1's `main.ae`. First
+     pass: window with a single sync-dir's status list (file +
+     state column), pull/push/sync buttons, status line.
+
+  3. **Multi-sync-dir** — picker/list of paired dirs at top of the
+     window. Each item drills down to the file-list view.
+
+  4. **Live state** — wire the watch daemon's state changes into
+     the `ui_state` cells so the file list re-renders on disk
+     change without a manual refresh.
+
+  5. **AetherUIDriver tests** — same shape as the existing
+     `avnsync/test_basic_driver.ae`, but the binary-under-test
+     is the GUI process and the assertion mechanism is HTTP to
+     `localhost:AETHER_UI_TEST_PORT`. Cases: init flow, file-list
+     reflects local edit, push-button triggers commit, conflict
+     state surfaces in the row's badge.
+
+  6. **Cross-platform CI** — Linux first (matches v1). macOS and
+     Windows are zero-source-change for aether-ui-side code; the
+     work is build/CI plumbing.
+
+Out-of-scope for v2 (queued for v3 or upstream-asks):
+
+- System tray icon (waiting on aether-ui).
+- Desktop notifications (waiting on aether-ui).
+- Auto-commit-message templating / heuristics.
+- GraphQL-style remote query (covered separately in TODO §Q1-3).
+
+Effort: large. v2 is multiple weeks of baby commits — but v1 is
+shipping today, so v2 is purely additive. Pick up when there's
+appetite.
 
 ## MB-H — Server-side merge ledger (replacing `svn:mergeinfo`)
 
