@@ -5,6 +5,81 @@ Tests are 32/32 green at HEAD (bash integration suite) plus 8/8
 Aether-native unit tests; 100% Aether (zero hand-written C); naming
 sweep finished through Round 206.
 
+## gh-issue #2 — lzf compression for the commit-upload wire path
+
+<https://github.com/aether-lang-org/avn/issues/2>
+
+Add a wire-only lzf envelope to the **commit-upload** path: client
+lzf-compresses the request body, server un-lzf's on receive, then
+hashes the plaintext and zlib-encodes for at-rest storage as today.
+Pure transport — never touches disk, never changes a Merkle hash.
+Module to wrap: `std.lzf` (Marc Lehmann's liblzf, vendored at
+`~/scm/AetherThings/aether/std/lzf/`).
+
+Why it's the right shape:
+- Commit upload is **transient, one-shot, latency-sensitive** — lzf's
+  speed-over-ratio tradeoff is correct here. (zlib stays for at-rest.)
+- `un-lzf` is faster than zlib-inflate with a tiny working set —
+  relevant for server RSS.
+- **No storage-format change.** The `R`/`Z` blob header
+  (`repo_storage/module.ae:2504`) stays a clean two-way axis. lzf
+  never reaches disk → no third on-disk codec.
+- **Merkle-safe.** `rep_write_blob` (`repo_storage/module.ae:2766`)
+  hashes the **uncompressed** bytes via `crypto_hash_hex(primary,
+  data, length)` before `rep_encode_blob` applies zlib. Hash is
+  identical whether the wire was lzf'd or not — dedup
+  (`rep_cache_has`) and secondary-hash tables all unaffected.
+
+Design constraints:
+- **Length sidecar** — lzf streams don't self-describe output length
+  (`std/lzf/module.ae:8` — `decompress` requires `output_length`).
+  Carry the raw length in an `X-Avn-Raw-Length` header alongside
+  `Content-Encoding: x-lzf`, or a fixed 4-byte length prefix.
+- **Negotiation / fallback** — absent the `Content-Encoding: x-lzf`
+  header, server behaves exactly as today. Old clients keep working.
+  Keep it opt-in for benching (`--no-compress`-style escape hatch).
+- **Asymmetry is intended** — lzf up (client→server, speed-critical);
+  zlib at rest (ratio-critical). Do **not** lzf the download path
+  here — GETs are read-many and zlib earns its keep there; separate
+  measurement.
+
+Steps (each one baby commit per cadence):
+
+  1. **Client-side lzf wrapper** — thin helper in `client/` (or
+     `util/`) wrapping `std.lzf`'s `compress`. Mind the
+     closure-extern-ordering gotcha (`LLM.md` lines 230–253) if any
+     call lands inside a closure body.
+
+  2. **Client: compress the commit body.** In the commit-upload path,
+     lzf-compress the request body, set `Content-Encoding: x-lzf` +
+     `X-Avn-Raw-Length` (or 4-byte length prefix). Gate behind an
+     opt-in flag for benching.
+
+  3. **Server: decompress hook in `commit_from_body`.** In
+     `avnserver/module.ae:516`, right after `http.request_body(req)`,
+     detect the `x-lzf` header; if present, read the raw length and
+     un-lzf before the body is parsed. Absent header → unchanged path.
+
+  4. **Capability advertisement** (optional) — client learns server
+     lzf support via `/info`, or always sends lzf to a server known
+     to advertise it.
+
+  5. **Test.** Driver test covering a commit with an lzf'd body
+     end-to-end (round-trip: compressed upload → stored blob → hash
+     matches uncompressed). Confirm a non-lzf client still commits
+     fine against the same server.
+
+  6. **Bench round.** 5000-commit run; measure wall time + RSS vs.
+     baseline. Win = wire bytes + client CPU; cost = one un-lzf per
+     commit. Commit as a numbered round per the baby-commit convention.
+
+  7. **If green: extend to `path_put`.** Same envelope, same decompress
+     pattern. Leave downloads alone pending separate measurement.
+
+Out of scope:
+- Download-path (GET) compression — measure separately before deciding.
+- Any change to the at-rest storage codec.
+
 ## MB-H — Server-side merge ledger (replacing `svn:mergeinfo`)
 
 In progress. Migrating merge tracking from the versioned property
