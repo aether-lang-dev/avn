@@ -171,6 +171,103 @@ hidden backend) and the "other backends" section there. Companion docs:
 All three are exploratory — read before deciding. None are committed
 work yet.
 
+## OxenSync → Avn — full migration (clean-slate rewrite)
+
+`~/scm/AetherThings/OxenSync/` is a Go filesystem-sync client (~4 KLOC)
+targeting OxenServer VCS. Rewrite it in Aether targeting avnserver.
+**No backward compatibility required** — old OxenSync clients don't
+need to keep working, the protocol can shift, the on-disk state
+layout can change, the CLI flags can be redesigned. Clean slate.
+
+Existing OxenSync feature surface to reproduce (Aether-native):
+
+- **Real-time file watcher** — `fsnotify` Go equivalent. Aether
+  stdlib has no `std.fs.watch` today (verify and file upstream if
+  absent); inotify(7) on Linux, `FSEvents` on macOS, `ReadDirectoryChangesW`
+  on Windows. Could land as a contrib module first, promote later.
+- **Bidirectional sync** — periodic + event-driven push and pull
+  against avnserver. Maps to existing avn HTTP endpoints (commit,
+  cat, log, info) plus a delta-aware "pull what changed since
+  rev N" call (`GET /log?since=N` already exists; combine with
+  `/cat` per changed path).
+- **SQLite state tracking** — local DB of (path, last_known_sha,
+  last_synced_rev). `contrib.sqlite` already used by avnserver, same
+  story for the client.
+- **Conflict resolution** — OxenSync banks on the server doing
+  auto-merge for non-conflicting concurrent text edits (see
+  README's reference to the `PUT_should_be_able_to_overwrite_a_HEAD_revision8`
+  branch). Decision needed: do we want avnserver to grow the same
+  server-side auto-merge, or push conflicts to the client like
+  classical svn? **Default: client-side merge** — matches avn's
+  existing `wc_merge` semantics, no new server endpoint, and keeps
+  conflicts where humans can see them.
+- **Tray + traffic-light UI** — OxenSync uses fyne.io/fyne/v2 in
+  Go. Aether has its own UI story (TBD — examples include
+  `aether/examples/calculator-tui.ae` for terminal UI; native GUI
+  story needs investigation). For v1 a CLI-only client is fine;
+  tray ships in v2 once an Aether GUI binding is chosen.
+- **Cross-platform binaries** — avn is Linux-only today. The Avn
+  port to macOS / Windows is a separate Phase-style undertaking
+  (`PORT_STATUS.md` "Items not planning" calls cross-platform out
+  as deferred). For v1, Linux-only is honest — OxenSync's
+  cross-platform claim is feature-loss we're explicitly accepting.
+
+Suggested baby-commit shape (rough; refine when starting):
+
+  1. **`avnsync/` skeleton** — new dir, `module.ae`, `.build.ae`,
+     `main.ae`, an `avnsync` CLI binary. Stub `init` /
+     `status` / `pull` / `push` / `watch` subcommands.
+
+  2. **Initial pairing**. `avnsync init <url> <local-dir>` —
+     checkout HEAD into local-dir, persist (url, repo, branch,
+     last_synced_rev) in a small sqlite at `<local-dir>/.avnsync.db`.
+     Mirrors `avn checkout` plus extra state.
+
+  3. **One-shot pull**. `avnsync pull` — diff
+     `last_synced_rev` → HEAD on the server (via `GET /log` +
+     `GET /cat` per changed path), apply locally, update
+     `last_synced_rev`. Skip files locally modified since
+     `last_synced_rev` and surface as conflicts.
+
+  4. **One-shot push**. `avnsync push` — scan the watch dir
+     for files mtime-newer than `last_synced_rev`, hash them,
+     diff against server's HEAD, batch into one `POST /commit`.
+
+  5. **Continuous mode**. `avnsync watch` — daemon shape:
+     fsnotify-shape watch on the local dir + periodic pull
+     poll. Debounce edits before pushing. SIGTERM is graceful.
+
+  6. **Conflict surfacing**. Three-way merge on pull where
+     local has edits *and* server has edits — reuse `wc_merge`
+     logic if practical; surface conflicts in the sqlite state
+     and via the CLI (`avnsync status` lists them).
+
+  7. **Tests**. Two-machine simulation (two `avnsync` instances
+     against one avnserver, alternating commits, asserting
+     convergence). Driver-test pattern, same as the existing
+     suite.
+
+Open design questions (file as separate docs if they get heavy):
+
+- **Continuous vs explicit-only.** Most svn users would expect a
+  manual push, not auto-commit-on-every-save. The watch-mode is
+  OxenSync's distinguishing feature; the question is whether we
+  keep it. **Default: watch-mode is opt-in** (`avnsync watch`),
+  with `avnsync sync` as the explicit one-shot pull-then-push.
+- **Commit message convention.** Auto-commits from watch-mode
+  need *some* message. OxenSync uses a timestamp + filename hint.
+  Acceptable; consider a `--log-template` flag.
+- **What does "no backward compat" buy us?** Permission to redesign
+  the local state schema, the CLI flags, the conflict model, and
+  the wire protocol entirely. The OxenServer-specific bits
+  (Bearer auth, oxen-based-on header, JWT token) all get dropped.
+- **Naming.** `avnsync` (this doc's working name) vs `avnd` (daemon-
+  shape) vs `avnwatch` (watch-only). Decide before step 1.
+
+Effort estimate: substantial — comparable to the original OxenSync
+build (~4 KLOC Go ≈ 3-4 KLOC Aether given the stdlib leverage).
+Multi-round, on the order of the merge-ledger (MB-H) below in scope.
+
 ## MB-H — Server-side merge ledger (replacing `svn:mergeinfo`)
 
 In progress. Migrating merge tracking from the versioned property
