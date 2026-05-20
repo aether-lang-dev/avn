@@ -19,6 +19,7 @@ import std.config
 import std.http
 import std.json
 import std.list
+import std.lzf
 import std.map
 import std.os
 import ffi.openssl
@@ -517,6 +518,49 @@ commit_from_body(req: ptr, res: ptr, repo: string) -> (int, int, string) {
     body_len = http.request_body_length(req)
     if body_len == 0 { return -1, KIND_INVALID_INPUT, "empty body" }
     body = http.request_body(req)
+
+    // gh-issue #2 step 3 — lzf-encoded request body. The client opts
+    // in via AVN_LZF=1 (R285-shape env knob, client-side). On the
+    // wire: Content-Encoding: x-lzf + X-Avn-Raw-Length: <int>. We
+    // decompress in place and continue with the existing json parse;
+    // a non-x-lzf body (today's default) skips this entirely.
+    //
+    // X-Avn-Raw-Length is mandatory because lzf streams don't
+    // self-describe output length (std/lzf/module.ae:8). The client
+    // wrapper (post_commit_ in client/module.ae) only emits the
+    // x-lzf header when the compressed bytes are strictly smaller
+    // than raw — server-side just trusts the contract and reports
+    // KIND_PARSE_ERROR on any decompress failure (corrupt body /
+    // truncated wire / wrong raw_len) so the client surfaces a
+    // distinct error from a regular JSON-parse failure.
+    ce = svnserver_request_header(req, "Content-Encoding")
+    if string.equals(ce, "x-lzf") == 1 {
+        raw_len_str = svnserver_request_header(req, "X-Avn-Raw-Length")
+        if string.length(raw_len_str) == 0 {
+            return -1, KIND_INVALID_INPUT,
+                   "x-lzf request missing X-Avn-Raw-Length header"
+        }
+        raw_len, rerr = string.to_int(raw_len_str)
+        if string.length(rerr) > 0 {
+            return -1, KIND_INVALID_INPUT,
+                   "x-lzf request: malformed X-Avn-Raw-Length"
+        }
+        if raw_len <= 0 {
+            return -1, KIND_INVALID_INPUT,
+                   "x-lzf request: non-positive X-Avn-Raw-Length"
+        }
+        decompressed, dec_len, derr = lzf.decompress(body, body_len, raw_len)
+        if string.length(derr) > 0 {
+            return -1, KIND_PARSE_ERROR,
+                   string.concat("lzf decompress failed: ", derr)
+        }
+        if dec_len != raw_len {
+            return -1, KIND_PARSE_ERROR,
+                   "lzf decompress: length mismatch vs X-Avn-Raw-Length"
+        }
+        body = decompressed
+        body_len = dec_len
+    }
 
     // R289 — std.json's structured-error parse (#392) gives us a
     // message with line:col baked in ("<reason> at <line>:<col>").
