@@ -27,6 +27,7 @@ import std.intarr
 import std.list
 import std.io
 import std.lzf
+import std.os (os_getenv)
 import ffi.openssl
 // std.http.client imported selectively —  would
 // collide with our own module name as seen from consumers.
@@ -854,12 +855,48 @@ post_for_rev(url: string, body: string, expected_status: int) -> int {
     return rev
 }
 
+// gh-issue #2 step 2 — parallel to post_for_rev, but routes through
+// post_commit_ so AVN_LZF=1 engages the wire envelope. Used only
+// by remote_commit_finish.
+post_commit_for_rev_(url: string, body: string, expected_status: int) -> int {
+    resp = post_commit_(url, body, string.length(body))
+    if resp == null { return 0 - 1 }
+    status = response_status(resp)
+    if status != expected_status {
+        response_free(resp)
+        if status == 409 { return 0 - 12 }
+        return 0 - 1
+    }
+    body_str = response_body(resp)
+    rev = remote_parse_rev_response(body_str)
+    response_free(resp)
+    return rev
+}
+
 // R286 — same as post_for_rev but also returns the rev_sha from the
 // response body. Used by remote_commit_finish_with_sha so the CLI /
 // programmatic caller can chain parent_sha into the next commit.
 // Returns (-1, "") on any failure (incl. -12 for HTTP 409).
 post_for_rev_sha(url: string, body: string, expected_status: int) -> (int, string) {
     resp = post_json(url, body, string.length(body))
+    if resp == null { return 0 - 1, "" }
+    status = response_status(resp)
+    if status != expected_status {
+        response_free(resp)
+        if status == 409 { return 0 - 12, "" }
+        return 0 - 1, ""
+    }
+    body_str = response_body(resp)
+    rev = remote_parse_rev_response(body_str)
+    sha = string.copy(remote_parse_rev_sha_response(body_str))
+    response_free(resp)
+    return rev, sha
+}
+
+// gh-issue #2 step 2 — parallel to post_for_rev_sha, lzf-aware.
+// Used only by remote_commit_finish_with_sha.
+post_commit_for_rev_sha_(url: string, body: string, expected_status: int) -> (int, string) {
+    resp = post_commit_(url, body, string.length(body))
     if resp == null { return 0 - 1, "" }
     status = response_status(resp)
     if status != expected_status {
@@ -941,6 +978,56 @@ get(url: string) -> ptr {
 post_json(url: string, body: string, body_len: int) -> ptr {
     req = request("POST", url)
     set_body(req, body, body_len, "application/json")
+    return send_with_auth(req)
+}
+
+// gh-issue #2 step 2 — env-var gate for the lzf wire envelope.
+// When AVN_LZF=1, commit-upload POSTs lzf-compress the body and
+// set Content-Encoding: x-lzf + X-Avn-Raw-Length headers. Default
+// is off (env unset or anything other than "1") so today's wire
+// semantics are unchanged. Symmetry with R285's server-side
+// AVN_NO_COMPRESS knob: env-var gating, "1" enables.
+should_lzf_() -> int {
+    v = os_getenv("AVN_LZF")
+    if string.length(v) == 0 { return 0 }
+    if string.equals(v, "1") == 1 { return 1 }
+    return 0
+}
+
+// Commit-upload POST: lzf-or-plain, based on should_lzf_(). Used
+// by remote_commit_finish / _with_sha. NOT used by copy /
+// branch_create — those keep plain post_json until step 3 adds the
+// server-side decompress hook and step 7 extends the envelope.
+//
+// When lzf is on:
+//   - body is run through lzf_compress_; if it returns a real
+//     compressed result *and* the compressed bytes are smaller than
+//     the raw bytes, we send compressed + headers.
+//   - if lzf inflated (rare — incompressible payload, ~1% worst
+//     case), we silently fall through to plain JSON to avoid
+//     wasting wire bytes.
+//   - if lzf errored, same — fall through to plain. Don't fail the
+//     commit on a transport-encoding hiccup.
+//
+// X-Avn-Raw-Length carries the pre-compression length (svndiff /
+// lzf streams don't self-describe output length). Content-Encoding
+// "x-lzf" is the experimental prefix; this is a private envelope
+// negotiated between avn client and avnserver, not an IANA codec.
+post_commit_(url: string, body: string, body_len: int) -> ptr {
+    if should_lzf_() == 0 {
+        return post_json(url, body, body_len)
+    }
+    cbytes, clen, cerr = lzf_compress_(body, body_len)
+    if string.length(cerr) > 0 {
+        return post_json(url, body, body_len)
+    }
+    if clen <= 0 { return post_json(url, body, body_len) }
+    if clen >= body_len { return post_json(url, body, body_len) }
+
+    req = request("POST", url)
+    set_body(req, cbytes, clen, "application/json")
+    set_header(req, "Content-Encoding", "x-lzf")
+    set_header(req, "X-Avn-Raw-Length", string.from_int(body_len))
     return send_with_auth(req)
 }
 
@@ -2465,7 +2552,8 @@ remote_commit_finish(cb_ptr: ptr, base_url: string, repo_name: string) -> int {
     if cb_ptr == null { return 0 - 1 }
     body_json = remote_commit_build_body(cb_ptr)
     url = url_commit(base_url, repo_name)
-    new_rev = post_for_rev(url, body_json, 200)
+    // gh-issue #2 step 2: lzf-aware POST. AVN_LZF=1 in env opts in.
+    new_rev = post_commit_for_rev_(url, body_json, 200)
     free(cb_ptr)
     return new_rev
 }
@@ -2475,7 +2563,8 @@ remote_commit_finish_with_sha(cb_ptr: ptr, base_url: string,
     if cb_ptr == null { return 0 - 1, "" }
     body_json = remote_commit_build_body(cb_ptr)
     url = url_commit(base_url, repo_name)
-    new_rev, new_sha = post_for_rev_sha(url, body_json, 200)
+    // gh-issue #2 step 2: lzf-aware POST. AVN_LZF=1 in env opts in.
+    new_rev, new_sha = post_commit_for_rev_sha_(url, body_json, 200)
     free(cb_ptr)
     return new_rev, new_sha
 }
