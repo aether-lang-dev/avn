@@ -484,20 +484,30 @@ v2 GUI come for free** — same paradigm as the existing
 against a running GUI process. Headless via `AETHER_UI_HEADLESS=1`
 for CI.
 
-### What's missing (upstream-ask for aether-ui)
+### What's missing (asks filed against aether-ui, parallel work)
 
-- **System tray / status icon.** aether-ui has no `tray_*` or
-  `status_icon_*` symbols today; the widget table covers in-window
-  widgets only. OxenSync's tray-and-popup-menu pattern can't be
-  ported verbatim. Two options: (a) file an aether-ui ask for tray
-  support (mirrors `GtkStatusIcon` / `NSStatusItem` /
-  Shell_NotifyIcon), or (b) ship v2 as a window-only app and
-  leave tray for v2.x.
-- **Desktop notifications.** aether-ui has `alert()` (modal in-app)
-  but no system-notification surface (`libnotify` /
-  `NSUserNotification` / Toast XML). Same upstream-ask shape as
-  tray. Lower priority than tray — the watch daemon's log file
-  + occasional `alert()` covers the common case.
+Both asks filed at `~/scm/AetherThings/aether-ui/` for the
+aether-ui maintainer Claude to pick up in parallel:
+
+- **System tray / status icon** —
+  `aether-ui/system-tray-status-icon-needed.md`. Full proposed
+  DSL (`tray_icon`, `tray_set_tooltip`, `tray_set_menu`,
+  `app_run_headless`), per-platform impl notes (libayatana-
+  appindicator / NSStatusItem / Shell_NotifyIcon), headless +
+  AetherUIDriver surface, phase 1 / phase 2 split.
+- **Desktop notifications** —
+  `aether-ui/desktop-notifications-needed.md`. Full proposed
+  DSL (`notify`, `notify_full` with tag-replace + click
+  callback), per-platform impl notes (libnotify /
+  UNUserNotificationCenter / Toast XML), headless + AetherUIDriver
+  surface, phase 1 / phase 2 split.
+
+The two filings are deliberately independent — tray-without-
+notifications still works, notifications-without-tray still
+works. Either can land first; AvnSync v2 takes whatever's
+available and queues the other. Lower priority than tray for v2
+shape since the watch-daemon's log file + occasional in-app
+`alert()` covers the common case until system notifications land.
 
 ### v2 baby-commit plan (sketch — not committed work yet)
 
