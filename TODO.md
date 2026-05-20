@@ -5,6 +5,23 @@ Tests are 32/32 green at HEAD (bash integration suite) plus 8/8
 Aether-native unit tests; 100% Aether (zero hand-written C); naming
 sweep finished through Round 206.
 
+> **⚠ ACTIVE UPSTREAM SNAFU (2026-05-20)** — delta-dir-storage round
+> is **BLOCKED** by a cross-module binary-string extern-boundary bug
+> in aetherc. Step 1 (D-rep envelope) landed; step 2 (tests) surfaced
+> the blocker; step 3 (`rebuild_dir` wiring) cannot land without
+> upstream first. **Needs the Aether-maintaining Claude to act on**
+> `~/scm/AetherThings/aether/binary-string-extern-boundary-blocks-delta-dir-storage.md`
+> — that filing has the full reproducer
+> (`aeb repo_storage/.tests-rep_delta.ae`), the in-memory probe
+> showing it's not a disk issue, and three concrete ask shapes
+> (clarify `@aether string` recipe / new `@binary` annotation /
+> document the `std.config` registry workaround). The same bug is
+> the F1/F2 deferral from Round 226/227; delta-dir-storage is now
+> the production caller that brings it due.
+>
+> See the "Delta-dir-storage round — BLOCKED" section below and
+> "Aether-side asks awaiting upstream → A3" further down.
+
 ## Delta-dir-storage round — BLOCKED on upstream Aether
 
 `delta-dir-storage-round.md` is the spec. **Step 1 landed (`7457640`)**:
@@ -873,6 +890,57 @@ shape is the link-symbol shape.
 
 Filed on the Aether project; not actionable on the port side until
 they ship.
+
+### A3. ⚠ Binary-string extern-boundary preservation — **blocks delta-dir-storage**
+
+**Highest-priority Aether-side ask.** Filed
+`~/scm/AetherThings/aether/binary-string-extern-boundary-blocks-delta-dir-storage.md`
+on 2026-05-20.
+
+aetherc's call-site lowering strips the AetherString header on
+extern boundaries for binary data. Cross-module call from
+`repo_storage` to `delta.svndiff_decode_apply` returns `out_len=1`
+regardless of input, because the receiver's `string.char_at(diff, 4)`
+reads the strlen-truncated buffer (first NUL is byte 4 — the
+sview_offset varint). `delta`'s own tests pass because they live
+inside `delta/` (self-directory import sidesteps the bug); any
+sibling consumer hits it. Round 226/227 documented the same shape
+as "by design" with no production caller; delta-dir-storage IS the
+production caller and brings the deferral due.
+
+**What we need from the Aether-maintaining Claude**, ranked:
+
+1. **Clarify the `@aether string` recipe.** The `[0.116.0]`
+   changelog claims `@aether string` extern-param annotation
+   preserves the AetherString header for "Aether-to-Aether
+   crossings." avn tried it locally
+   (`extern svndiff_decode_apply(diff: @aether string, …)` in
+   repo_storage, unqualified call) — **no behavior change**. Either
+   the annotation needs a different shape, or it doesn't apply to
+   this scenario. A worked example in the aetherc regression suite
+   of `@aether string` on an extern that genuinely crosses module
+   boundaries with binary data, plus a `docs/` recipe, would let
+   avn re-try.
+
+2. **Alternatively, a new `string @binary` or `@noinwrap` parameter
+   annotation.** Explicit "do not unwrap" decoration on a parameter
+   with codegen that passes the boxed pointer rather than
+   `aether_string_data(s)`. Scoped to binary use cases (svndiff,
+   lzf wire body, signed dump frames); not a default change.
+
+3. **Alternatively, document the `std.config` / `std.actors`
+   registry workaround concretely.** Nic's Round 227 reply pointed
+   at it but no worked example exists in `docs/`. avn would adopt
+   it if the latency cost is acceptable for hot-path calls.
+
+avn's standalone reproducer: `aeb repo_storage/.tests-rep_delta.ae`.
+Test 0 is the cleanest demonstration — in-memory probe, no disk.
+
+**Impact on avn**: disk O(N²) is the *only* remaining real
+avn-vs-svn divergence after RSS landed (RSS now plateaus at ~17 MB
+at 1500 commits, below svnserve's 32 MB). delta-dir-storage is the
+fix. Spec is implementation-ready. Step 1 landed. Steps 2-3 wait
+on this unblock.
 
 ### A1. Per-process actor refs (low priority — the `std.config` answer
 ships and works for our use case, but the actor-singleton pattern
