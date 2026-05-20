@@ -165,7 +165,7 @@ Suite-green on the new Aether is the empirical signal that avn's
 in-tree call sites don't do this. The Aether upgrade notes recommend
 `aetherc --diagnose=ownership` for any future audits.
 
-## Open — disk O(N²): delta-encoded directory storage (SPEC'D, next round)
+## Open — disk O(N²): delta-encoded directory storage (BLOCKED upstream)
 
 5000-commit bench disk: avn 855 MB > svn 529 MB. Cause: `rebuild_dir`
 rewrites the whole directory blob every commit (`rep_encode_blob` does
@@ -173,8 +173,32 @@ raw/zlib only) → O(N²). Fix = delta-encode directory reps — what svn
 fsfs does; avn's `delta/` svndiff machinery already exists, just
 unwired. Implementation-ready spec: **`delta-dir-storage-round.md`** —
 delta-chain + a `.dircache/` sidecar (O(N) disk, commit hot-path O(1),
-old-rev reads chain). Deferred to a dedicated round — it's a core
-storage-format change with corruption-class blast radius.
+old-rev reads chain).
+
+**Round started 2026-05-20.** Step 1 landed (`7457640`): D-rep
+envelope, `rep_write_blob_delta`, decode dispatch — all purely
+additive, no callers in production. Step 2 surfaced an upstream
+blocker that gates step 3:
+
+- Cross-module call from `repo_storage` to
+  `delta.svndiff_decode_apply` returns `out_len=1` instead of the
+  target length. aetherc's extern-boundary lowering strips the
+  AetherString header on binary data; receiver's strlen-truncated
+  buffer makes the svndiff decoder bail at byte 4.
+- delta's own tests pass — they live inside `delta/` (self-directory
+  import sidesteps the bug). Any sibling consumer hits it.
+- Round 226/227 documented the same pattern as "by design" but at
+  the time it had no production caller. delta-dir-storage IS the
+  production caller; the deferral expires.
+- Filed: `aether/binary-string-extern-boundary-blocks-delta-dir-storage.md`
+  with three concrete asks (clarify `@aether string` usage, new
+  `@binary` annotation, document the registry workaround).
+- Reproducer: `aeb repo_storage/.tests-rep_delta.ae` (standalone;
+  NOT in the suite aggregator so green stays green).
+
+**Step 3 cannot land** until the blocker clears — wiring
+`rebuild_dir` to use `rep_write_blob_delta` would mean every D-rep
+read returns `""`. Data loss. On hold pending upstream fix.
 
 ## RESOLVED — the `bash -c` / driver-tests-fail bug
 

@@ -14,11 +14,17 @@ main() {
         link_flag("-lcrypto")
         // Phase 3 (Rounds 302+305): 13 client/*.ae files merged into
         // module.ae. module.ae imports std.http.client → "net" cap.
-        // aeb 8dc7846 (2026-05-20) auto-expands transitive regens —
-        // util, working_copy, repos no longer need explicit entries;
-        // they're pulled from client/module.ae's import set.
+        // aeb 8dc7846 (2026-05-20) auto-expands transitive *imports*,
+        // but repo_storage's `extern repos_*` / `extern repo_*` decls
+        // aren't followed by the expander (externs ≠ imports). So
+        // we still name util, working_copy, repos explicitly here,
+        // matching avn/.build.ae. Trim back if/when aeb's expander
+        // learns about extern targets.
         regen_with("../client/module.ae", "fs,os,net")
+        regen_with("../util/module.ae", "fs")
+        regen_with("../working_copy/module.ae", "fs,os,net")
         regen_with("../repo_storage/module.ae", "fs,os")
+        regen_with("../repos/module.ae", "fs,net,os")
         regen("../ffi/openssl/module.ae")
     }
 }

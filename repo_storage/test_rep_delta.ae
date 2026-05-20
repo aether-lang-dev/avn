@@ -1,0 +1,335 @@
+// delta-dir-storage round step 2 — D-rep envelope tests (REPRODUCER,
+// not in the .tests.ae aggregator).
+//
+// Status (2026-05-20): three of the four §11 cases are BLOCKED ON
+// UPSTREAM AETHER. The cross-module call from repo_storage to
+// delta.svndiff_decode_apply trips the binary-string-extern-boundary
+// bug (Round 226/227, "by design" per Nic). delta's own tests pass
+// because they live inside delta/ itself — sibling consumers like
+// repo_storage hit it. Filed:
+// aether/binary-string-extern-boundary-blocks-delta-dir-storage.md.
+//
+// Test 0 (in-memory delta.xdelta_compute → delta.svndiff_decode_apply,
+// no disk) reproduces the bug cleanly: returns out_len=1 instead of
+// the target length, regardless of how the diff buffer is constructed
+// (verified via std.bytes.set/finish — clean AetherString with explicit
+// header length, byte0='S' byte4=0 as expected, still truncated on
+// the cross-module call).
+//
+// Test 4 (R/Z fallback) PASSES. Confirms step 1's
+// rep_write_blob_delta correctly engages the raw/zlib fallback when
+// xdelta_compute doesn't produce a smaller diff — that whole path
+// avoids svndiff_decode_apply and is fine.
+//
+// Tests 1-3 (round-trip, chain, missing-base for the D-rep path)
+// stay coded for use as soon as upstream unblocks: when
+// delta.svndiff_decode_apply works cross-module they should all
+// pass without further change.
+//
+// Run: `aeb repo_storage/.tests-rep_delta.ae` (standalone).
+// Suite stays green because this file is NOT in `.tests.ae`.
+
+import std.fs
+import std.os
+import std.string
+
+import contrib.sqlite
+import util
+import repo_storage
+import delta   // direct call probe — does xdelta+svndiff round-trip work
+               // cross-module from repo_storage's neighborhood? See
+               // test_inmemory_pair_().
+
+// ---- helpers --------------------------------------------------------------
+
+extern os_getpid_raw() -> int
+extern dir_exists(path: string) -> int
+extern system(cmd: string) -> int
+
+rmtree(path: string) { system("rm -rf '${path}'"); return 0 }
+
+expect_int(label: string, got: int, want: int) {
+    if got == want { println("ok   ${label}: ${got}"); return 0 }
+    println("FAIL ${label}: got ${got}, want ${want}")
+    return 1
+}
+
+expect_str(label: string, got: string, want: string) {
+    if string.equals(got, want) == 1 { println("ok   ${label}"); return 0 }
+    println("FAIL ${label}:")
+    println("  got len: ${string.length(got)}")
+    println("  want len: ${string.length(want)}")
+    return 1
+}
+
+expect_ne(label: string, got: int, bad: int) {
+    if got != bad { println("ok   ${label}: ${got} (not ${bad})"); return 0 }
+    println("FAIL ${label}: got ${got}, did not want ${bad}")
+    return 1
+}
+
+// Minimal fsfs init copied from test_txn.ae — just enough for
+// rep_write_blob / rep_read_blob to work (reps/, rep-cache.db).
+fsfs_init(path: string) {
+    if dir_exists(path) == 1 { return 1 }
+    merr = fs.mkdir_p(path)
+    if string.length(merr) != 0 { return 10 }
+    merr = fs.mkdir_p("${path}/reps")
+    if string.length(merr) != 0 { return 11 }
+    rc = util.io_write_atomic("${path}/format", "svnae-fsfs-1\n", 13)
+    if rc != 0 { return rc }
+    db, oerr = sqlite.open("${path}/rep-cache.db")
+    if string.length(oerr) > 0 { return 3 }
+    err = sqlite.exec(db,
+        "CREATE TABLE rep_cache (hash TEXT PRIMARY KEY, rel_path TEXT NOT NULL, uncompressed_size INT NOT NULL, storage INT NOT NULL)")
+    sqlite.close(db)
+    if string.length(err) > 0 { return 4 }
+    return 0
+}
+
+// Read byte 0 of the .rep file at repo_storage.rep_path(repo, sha)
+// — the tag byte ('R' / 'Z' / 'D'). Returns -1 if the file can't be
+// opened. rep_path returns the full disk path
+// `${repo}/reps/XX/XX/<sha>.rep` (note: rep_rel_path omits the
+// `reps/` prefix, so we use rep_path here for the full one).
+rep_tag_byte(repo: string, sha: string) -> int {
+    path = repo_storage.rep_path(repo, sha)
+    file, fsize, err = fs.read_binary(path)
+    if string.length(err) > 0 { return 0 - 1 }
+    if fsize < 1 { return 0 - 1 }
+    return string.char_at(file, 0)
+}
+
+// Sometimes we need to delete a .rep file to simulate "missing base."
+rep_unlink(repo: string, sha: string) {
+    path = repo_storage.rep_path(repo, sha)
+    system("rm -f '${path}'")
+    return 0
+}
+
+// ---- test data ------------------------------------------------------------
+
+// A medium-sized base with structure (repeated header) so small
+// edits delta well. The xdelta_compute output should be ~bytes of
+// the diff, well under the raw size.
+base_v1_() -> string {
+    s = ""
+    s = string.concat(s, "# Project README\n\n")
+    s = string.concat(s, "Subversion-like content tracking.\n\n")
+    s = string.concat(s, "## Installation\n\n")
+    s = string.concat(s, "Run `make install` to build and install.\n\n")
+    s = string.concat(s, "## Usage\n\n")
+    s = string.concat(s, "Documented in the manpages.\n\n")
+    s = string.concat(s, "## License\n\n")
+    s = string.concat(s, "Apache 2.0.\n\n")
+    // Pad with repeated lines so the file is ~2 KB and clearly
+    // benefits from delta on small edits.
+    i = 0
+    while i < 50 {
+        s = string.concat(s, "Lorem ipsum dolor sit amet, consectetur adipiscing.\n")
+        i = i + 1
+    }
+    return s
+}
+
+// Same base with one inserted word — a single small delta op.
+base_v2_(v1: string) -> string {
+    // Insert "edited " after "# Project " — single small change.
+    return string.concat("# Project edited README\n\n",
+                         string.substring(v1, 18, string.length(v1)))
+}
+
+// Another small edit on top of v2.
+base_v3_(v2: string) -> string {
+    return string.concat("# Project edited README (v3)\n\n",
+                         string.substring(v2, 24, string.length(v2)))
+}
+
+// ---- tests ----------------------------------------------------------------
+
+// Test 1 — round-trip: write B1 raw, B2 delta-against-B1, read B2.
+test_roundtrip_(repo: string) {
+    fails = 0
+    b1 = base_v1_()
+    b2 = base_v2_(b1)
+
+    sha1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
+    fails = fails + expect_ne("rt: sha1 written", string.length(sha1), 0)
+
+    sha2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
+                                              sha1, b1, string.length(b1))
+    fails = fails + expect_ne("rt: sha2 written", string.length(sha2), 0)
+
+    // Sanity: sha2 != sha1 (different content).
+    if string.equals(sha1, sha2) == 1 {
+        println("FAIL rt: sha1 == sha2 (content collision unexpected)")
+        fails = fails + 1
+    }
+
+    // Tag byte must be 'D' (delta — small edit, smaller than raw).
+    tag = rep_tag_byte(repo, sha2)
+    fails = fails + expect_int("rt: sha2 tag is 'D'", tag, 68)
+
+    // Read back via rep_read_blob — must equal b2 bytes.
+    back = repo_storage.rep_read_blob(repo, sha2)
+    fails = fails + expect_str("rt: rep_read_blob(sha2) == b2", back, b2)
+
+    return fails
+}
+
+// Test 2 — 3-deep chain: B1 raw, B2 delta(B1), B3 delta(B2).
+// Read B3 exercises the recursive 'D' branch (B3 → decode → read B2
+// → decode → read B1 → return).
+test_chain_(repo: string) {
+    fails = 0
+    b1 = base_v1_()
+    b2 = base_v2_(b1)
+    b3 = base_v3_(b2)
+
+    sha1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
+    sha2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
+                                              sha1, b1, string.length(b1))
+    sha3 = repo_storage.rep_write_blob_delta(repo, b3, string.length(b3),
+                                              sha2, b2, string.length(b2))
+
+    fails = fails + expect_ne("chain: sha3 written", string.length(sha3), 0)
+    fails = fails + expect_int("chain: sha3 tag is 'D'",
+                                rep_tag_byte(repo, sha3), 68)
+    fails = fails + expect_int("chain: sha2 tag is 'D'",
+                                rep_tag_byte(repo, sha2), 68)
+
+    // Reading sha3 must walk sha3 → sha2 → sha1 and reconstruct b3.
+    back = repo_storage.rep_read_blob(repo, sha3)
+    fails = fails + expect_str("chain: rep_read_blob(sha3) == b3", back, b3)
+
+    return fails
+}
+
+// Test 3 — missing base: write B2 delta(B1), then unlink B1's .rep
+// file. Reading sha2 must return "" gracefully (no crash, no
+// undefined behavior).
+test_missing_base_(repo: string) {
+    fails = 0
+    b1 = base_v1_()
+    b2 = base_v2_(b1)
+
+    sha1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
+    sha2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
+                                              sha1, b1, string.length(b1))
+    fails = fails + expect_int("mb: sha2 tag is 'D'",
+                                rep_tag_byte(repo, sha2), 68)
+
+    // Confirm read succeeds first.
+    pre_ = repo_storage.rep_read_blob(repo, sha2)
+    fails = fails + expect_str("mb: pre-unlink read OK", pre_, b2)
+
+    // Now unlink B1's .rep and re-read sha2.
+    rep_unlink(repo, sha1)
+    post_ = repo_storage.rep_read_blob(repo, sha2)
+    fails = fails + expect_int("mb: post-unlink length 0", string.length(post_), 0)
+
+    return fails
+}
+
+// Test 4 — self-tuning fallback: pass an uncorrelated base so the
+// svndiff isn't smaller. The encoder must fall back to raw/zlib;
+// envelope tag must be 'R' or 'Z', not 'D'.
+test_fallback_(repo: string) {
+    fails = 0
+    // Two completely uncorrelated payloads — random-ish ASCII.
+    a = ""
+    b = ""
+    i = 0
+    while i < 200 {
+        a = string.concat(a, "AAAAAAAAAA\n")
+        b = string.concat(b, "ZZZZZZZZZZ\n")
+        i = i + 1
+    }
+
+    sha_a = repo_storage.rep_write_blob(repo, a, string.length(a))
+    sha_b = repo_storage.rep_write_blob_delta(repo, b, string.length(b),
+                                                sha_a, a, string.length(a))
+    fails = fails + expect_ne("fb: sha_b written", string.length(sha_b), 0)
+
+    tag = rep_tag_byte(repo, sha_b)
+    // Acceptable: 'R' (82) or 'Z' (90). NOT 'D' (68).
+    is_raw  = 0
+    is_zlib = 0
+    if tag == 82 { is_raw  = 1 }
+    if tag == 90 { is_zlib = 1 }
+    if is_raw + is_zlib != 1 {
+        println("FAIL fb: tag is ${tag}, expected 82 ('R') or 90 ('Z')")
+        fails = fails + 1
+    }
+    if is_raw + is_zlib == 1 { println("ok   fb: tag is ${tag} (R or Z, fallback engaged)") }
+
+    // Round-trip must still work — the fallback envelope is a
+    // normal raw/zlib rep.
+    back = repo_storage.rep_read_blob(repo, sha_b)
+    fails = fails + expect_str("fb: rep_read_blob(sha_b) == b", back, b)
+
+    return fails
+}
+
+// Test 0 — in-memory xdelta + svndiff round-trip, no disk.
+// Bypasses rep_write_blob_delta / rep_read_blob entirely; just calls
+// delta.xdelta_compute then delta.svndiff_decode_apply directly.
+// If this fails, the cross-module call shape itself is broken (and
+// tests 1-4 can't possibly work). If it passes, the bug is in my
+// D-rep encode/decode envelope, not the delta library.
+test_inmemory_pair_() {
+    fails = 0
+    b1 = base_v1_()
+    b2 = base_v2_(b1)
+    b1_len = string.length(b1)
+    b2_len = string.length(b2)
+    diff, diff_len = delta.xdelta_compute(b1, b1_len, b2, b2_len)
+    fails = fails + expect_ne("im: diff_len > 0", diff_len, 0)
+    println("[im-debug] diff_len=${diff_len} byte0=${string.char_at(diff, 0)} byte4=${string.char_at(diff, 4)}")
+    out, out_len = delta.svndiff_decode_apply(diff, diff_len, b1, b1_len)
+    println("[im-debug] out_len=${out_len} want=${b2_len}")
+    fails = fails + expect_int("im: out_len == b2_len", out_len, b2_len)
+    fails = fails + expect_str("im: out == b2", out, b2)
+    return fails
+}
+
+// ---- main -----------------------------------------------------------------
+
+main() {
+    fails = 0
+    pid = os_getpid_raw()
+    repo = "/tmp/test_rep_delta_${pid}"
+    rmtree(repo)
+
+    rc = fsfs_init(repo)
+    fails = fails + expect_int("init rc", rc, 0)
+
+    println("--- test 0: in-memory xdelta+svndiff (no disk) ---")
+    fails = fails + test_inmemory_pair_()
+
+    println("--- test 1: round-trip ---")
+    fails = fails + test_roundtrip_(repo)
+
+    println("--- test 2: 3-deep chain ---")
+    // Fresh repo for chain so the dedup short-circuit doesn't kick
+    // in on the v1 blob reused across tests.
+    rmtree(repo)
+    fails = fails + expect_int("init rc (chain)", fsfs_init(repo), 0)
+    fails = fails + test_chain_(repo)
+
+    println("--- test 3: missing base ---")
+    rmtree(repo)
+    fails = fails + expect_int("init rc (mb)", fsfs_init(repo), 0)
+    fails = fails + test_missing_base_(repo)
+
+    println("--- test 4: self-tuning fallback ---")
+    rmtree(repo)
+    fails = fails + expect_int("init rc (fb)", fsfs_init(repo), 0)
+    fails = fails + test_fallback_(repo)
+
+    rmtree(repo)
+
+    if fails == 0 { println("PASS test_rep_delta") }
+    if fails != 0 { println("FAIL test_rep_delta: ${fails} failures") }
+    return fails
+}

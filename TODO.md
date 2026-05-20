@@ -5,32 +5,53 @@ Tests are 32/32 green at HEAD (bash integration suite) plus 8/8
 Aether-native unit tests; 100% Aether (zero hand-written C); naming
 sweep finished through Round 206.
 
-## Delta-dir-storage round — in progress
+## Delta-dir-storage round — BLOCKED on upstream Aether
 
-`delta-dir-storage-round.md` is the spec. Step 1 landed `7457640`
-(D-rep envelope, encode/decode, `rep_write_blob_delta` — no
-`rebuild_dir` wiring, no integration tests yet). Remaining baby commits:
+`delta-dir-storage-round.md` is the spec. **Step 1 landed (`7457640`)**:
+D-rep envelope, encode/decode dispatch, `rep_write_blob_delta` —
+purely additive, no callers in production. **Step 2 surfaced an
+upstream blocker** that gates step 3.
 
-  Step 2. **Integration tests** per spec §11.
-  `repo_storage/.tests-rep_delta.ae` + `repo_storage/test_rep_delta.ae`:
-  - Round-trip: write B1 raw, write B2 delta-against-B1, read B2,
-    assert bytes equal.
-  - 3-deep chain: B1 raw → B2 delta(B1) → B3 delta(B2). Read B3,
-    assert bytes equal.
-  - Missing base: write a D-rep whose base file is deleted; read
-    returns `""` (no crash).
-  - Self-tuning fallback: pass a base where delta isn't smaller →
-    verify the envelope's tag byte is `R` or `Z`, not `D`.
-  Suite must stay green between this commit and step 3.
+### The blocker (2026-05-20)
 
-  Step 3. **Wire `rebuild_dir`** to use `rep_write_blob_delta`
-  against the base directory blob, plus `.dircache/<sha>` sidecar
-  (§8). The sidecar holds the full uncompressed bytes of the
-  *current generation* of directory blobs so the commit hot-path
-  read is O(1). Recursive depth = directory tree depth, normally
-  small. Corruption-class change — gated on step 2's tests passing
-  AND a full 5000-commit bench showing disk drop from ~745 MB
-  toward svn's ~530 MB.
+Cross-module call from `repo_storage.rep_read_decoded`'s D-branch
+to `delta.svndiff_decode_apply` consistently returns `out_len=1`
+regardless of input. Reason: aetherc's call-site lowering strips
+the AetherString header on extern boundaries (Round 226/227, "by
+design" per Nic). `delta`'s own tests pass because they live inside
+`delta/` itself — sibling modules can't call `svndiff_decode_apply`
+on binary data without truncation.
+
+Filed: `~/scm/AetherThings/aether/binary-string-extern-boundary-blocks-delta-dir-storage.md`
+with three concrete ask shapes (clarify `@aether string` usage,
+new `@binary` annotation, or document the `std.config` workaround).
+
+### Repro
+
+`aeb repo_storage/.tests-rep_delta.ae` — standalone reproducer
+(NOT in the `.tests.ae` aggregator so the suite stays green).
+Test 0 fails cleanly with no disk involved: in-memory
+`delta.xdelta_compute` → `delta.svndiff_decode_apply` from
+repo_storage returns out_len=1 instead of the target length.
+Test 4 (R/Z fallback) passes — step 1's fallback path is fine;
+the D-branch is the blocker.
+
+### State of the three steps
+
+- **Step 1** ✅ landed in `7457640`. Format support clean. R/Z
+  fallback path tested. D-branch code present but dormant.
+- **Step 2** ⚠ partial: reproducer test landed, integration tests
+  for the D-rep round-trip / chain / missing-base are coded but
+  fail until the upstream blocker clears. Standalone-only.
+- **Step 3** ⏸ on hold. `rebuild_dir` wiring would activate the
+  D-branch, which would mean every D-rep read returns "" — i.e.
+  data loss for any directory written as a delta. Cannot land.
+
+### When the blocker clears
+
+Re-run `aeb repo_storage/.tests-rep_delta.ae` — tests 1, 2, 3
+should pass without code changes. Then add the file to
+`.tests.ae`'s aggregator and proceed to step 3.
 
 ### Hypothetical follow-ons (deferred — file when one becomes load-bearing)
 

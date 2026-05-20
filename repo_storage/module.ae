@@ -2688,8 +2688,12 @@ rep_encode_blob_delta(data: string, length: int,
         return plain
     }
 
-    // Build "0\x01D" header + base_sha + "\x01" + svndiff.
-    header = string.concat("0\x01D", base_sha)
+    // Build "0\x01" + "D" + base_sha + "\x01" + svndiff. The "D"
+    // is split off its own literal because Aether's \x escape
+    // greedily consumes following hex digits — "0\x01D" would
+    // parse the \x01D as a single hex escape (0x1D), eating the D.
+    header = string.concat("0\x01", "D")
+    header = string.concat(header, base_sha)
     header = string.concat(header, "\x01")
     // header is "0\x01D<40 hex bytes>\x01" — all printable except the
     // two \x01 bytes; safe to walk via string.length.
@@ -2761,6 +2765,28 @@ rep_read_decoded(repo: string, sha: string, uncompressed_size: int) -> string {
     if header == 68 {          // 'D' — delta-encoded (delta-dir-storage step 1)
         // Payload: <base_sha>\x01<svndiff>. base_sha is hex, so the
         // first \x01 byte is unambiguously the separator.
+        //
+        // ⚠ KNOWN BROKEN (2026-05-20). The recursive D-branch READ
+        // path bottoms out in delta.svndiff_decode_apply, which is
+        // a cross-module call. aetherc's call-site lowering passes
+        // aether_string_data(s) across the extern boundary (Round
+        // 226/227 finding, "by design" per Nic); the receiver's
+        // string.char_at sees a strlen-truncated buffer and the
+        // svndiff decoder reads only ~4 bytes of the diff. Step 2
+        // tests (repo_storage/test_rep_delta.ae) confirm:
+        //   - In-memory delta.xdelta_compute → delta.svndiff_decode_apply
+        //     from repo_storage returns out_len=1 instead of the
+        //     target's full length.
+        //   - delta's own tests pass because they live inside delta/
+        //     itself (self-directory import sidesteps the bug).
+        //
+        // The R/Z fallback path (rep_encode_blob_delta returning a
+        // plain raw/zlib envelope when delta isn't smaller) is fine
+        // and tested. The D-branch below is dormant — no caller in
+        // production today; activating it (step 3, rebuild_dir
+        // wiring) blocks on the upstream fix.
+        //
+        // Filed: aether/binary-string-extern-boundary-blocks-delta-dir-storage.md.
         sep = string.index_of(payload, "\x01")
         if sep <= 0 { return "" }
         base_sha = string.substring(payload, 0, sep)
@@ -2771,7 +2797,7 @@ rep_read_decoded(repo: string, sha: string, uncompressed_size: int) -> string {
         // Recursive — base may itself be a D rep, chain walks.
         base = rep_read_blob(repo, base_sha)
         base_len_actual = string.length(base)
-        if base_len_actual == 0 { return "" }   // missing base → graceful
+        if base_len_actual == 0 { return "" }
         out, out_len = delta.svndiff_decode_apply(diff, diff_len,
                                                   base, base_len_actual)
         if out_len != uncompressed_size { return "" }

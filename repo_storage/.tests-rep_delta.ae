@@ -1,0 +1,25 @@
+import build
+import aether
+import aether (source, output, regen, link_flag, regen_with)
+
+main() {
+    b = build.start()
+    aether.program_test(b) {
+        source("test_rep_delta.ae")
+        output("test_rep_delta")
+        link_flag("-laether_sqlite")
+        link_flag("-lsqlite3")
+        link_flag("-lz")
+        link_flag("-lssl")
+        link_flag("-lcrypto")
+        // Mirror .tests-txn.ae's regen list. aeb 8dc7846+ auto-
+        // expands transitive *imports*, but repo_storage's externs
+        // to repos_* / repo_primary_hash live behind plain
+        // `extern` decls (not `import repos`), so the link graph
+        // needs them named explicitly.
+        regen_with("../util/module.ae", "fs")
+        regen_with("../repo_storage/module.ae", "fs,os")
+        regen_with("../repos/module.ae", "fs,net,os")
+        regen("../ffi/openssl/module.ae")
+    }
+}

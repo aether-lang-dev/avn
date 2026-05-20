@@ -63,6 +63,10 @@ main() {
     build.dep(b, "working_copy/.tests-db.ae")
     build.dep(b, "working_copy/.tests-pristine.ae")
     build.dep(b, "repo_storage/.tests-txn.ae")
+    // repo_storage/.tests-rep_delta.ae deliberately NOT in the
+    // aggregator — see test_rep_delta.ae header. D-branch tests
+    // hit the binary-string-extern-boundary blocker; the file is
+    // a standalone reproducer (run `aeb repo_storage/.tests-rep_delta.ae`).
     build.dep(b, "delta/.tests-svndiff.ae")
     build.dep(b, "delta/.tests-xdelta.ae")
 }
