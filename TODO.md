@@ -273,102 +273,156 @@ hidden backend) and the "other backends" section there. Companion docs:
 All three are exploratory — read before deciding. None are committed
 work yet.
 
-## OxenSync → Avn — full migration (clean-slate rewrite)
+## AvnSync v1 — filesystem-sync client (OxenSync → Aether rewrite)
 
-`~/scm/AetherThings/OxenSync/` is a Go filesystem-sync client (~4 KLOC)
-targeting OxenServer VCS. Rewrite it in Aether targeting avnserver.
-**No backward compatibility required** — old OxenSync clients don't
-need to keep working, the protocol can shift, the on-disk state
-layout can change, the CLI flags can be redesigned. Clean slate.
+`~/scm/AetherThings/OxenSync/` is a Go filesystem-sync daemon
+(~4 KLOC) targeting OxenServer VCS. Rewriting clean-slate in
+Aether against avnserver. **No backward compatibility required.**
 
-Existing OxenSync feature surface to reproduce (Aether-native):
+### Design decisions (2026-05-20 design pass)
 
-- **Real-time file watcher** — `fsnotify` Go equivalent. Aether
-  stdlib has no `std.fs.watch` today (verify and file upstream if
-  absent); inotify(7) on Linux, `FSEvents` on macOS, `ReadDirectoryChangesW`
-  on Windows. Could land as a contrib module first, promote later.
-- **Bidirectional sync** — periodic + event-driven push and pull
-  against avnserver. Maps to existing avn HTTP endpoints (commit,
-  cat, log, info) plus a delta-aware "pull what changed since
-  rev N" call (`GET /log?since=N` already exists; combine with
-  `/cat` per changed path).
-- **SQLite state tracking** — local DB of (path, last_known_sha,
-  last_synced_rev). `contrib.sqlite` already used by avnserver, same
-  story for the client.
-- **Conflict resolution** — OxenSync banks on the server doing
-  auto-merge for non-conflicting concurrent text edits (see
-  README's reference to the `PUT_should_be_able_to_overwrite_a_HEAD_revision8`
-  branch). Decision needed: do we want avnserver to grow the same
-  server-side auto-merge, or push conflicts to the client like
-  classical svn? **Default: client-side merge** — matches avn's
-  existing `wc_merge` semantics, no new server endpoint, and keeps
-  conflicts where humans can see them.
-- **Tray + traffic-light UI** — OxenSync uses fyne.io/fyne/v2 in
-  Go. Aether has its own UI story (TBD — examples include
-  `aether/examples/calculator-tui.ae` for terminal UI; native GUI
-  story needs investigation). For v1 a CLI-only client is fine;
-  tray ships in v2 once an Aether GUI binding is chosen.
-- **Cross-platform binaries** — avn is Linux-only today. The Avn
-  port to macOS / Windows is a separate Phase-style undertaking
-  (`PORT_STATUS.md` "Items not planning" calls cross-platform out
-  as deferred). For v1, Linux-only is honest — OxenSync's
-  cross-platform claim is feature-loss we're explicitly accepting.
+| Q | Answer |
+|---|---|
+| Daemon vs CLI | **CLI-first**. `init`/`pull`/`push`/`sync`/`status` v1. Watch mode + TUI in v2. |
+| Conflict model | **Server-side auto-merge** (new server work — see MB-I below). v1 ships with `--parent-sha`-style fail-on-conflict; v1.x adopts MB-I's merged-content response. |
+| File watching | **Defer to v2.** `std.fs.watch` upstream ask filed (`aether/std-fs-watch-needed.md`). v1 doesn't need it. |
+| Change detection | **Polling only.** `GET /log?since=N` against avnserver. |
+| State store | `<sync_dir>/.avnsync/state.db` (sqlite). Schema: path, hash, local_hash, parent_sha, branch, modified, sync_status, is_dir. No content_type, no migration framework — v1 version-locks. |
+| URL grammar | `avnsync init http://host/repo --branch main /local/dir`. Inherits avn's placeholder `X-Svnae-User` auth (becomes real when D2 lands). |
+| UI | TUI status display (template: `aether/examples/calculator-tui.ae`). v2. v1 is plain CLI output. |
+| Cross-platform | **Linux only.** Honest scope vs OxenSync's three-platform claim. |
+| Name | **`avnsync`**. Mirrors `oxensync`. |
 
-Suggested baby-commit shape (rough; refine when starting):
+### v1 baby-commit plan
 
-  1. **`avnsync/` skeleton** — new dir, `module.ae`, `.build.ae`,
-     `main.ae`, an `avnsync` CLI binary. Stub `init` /
-     `status` / `pull` / `push` / `watch` subcommands.
+  1. **`avnsync/` skeleton** — new dir at repo root with `main.ae`
+     + `.build.ae`. CLI dispatch on argv[1] to stubs:
+     `init` / `pull` / `push` / `sync` / `status` / `watch` /
+     `help`. Each subcommand prints "not yet implemented" and
+     exits non-zero. Just gets the binary building and the
+     dispatch shape right.
 
-  2. **Initial pairing**. `avnsync init <url> <local-dir>` —
-     checkout HEAD into local-dir, persist (url, repo, branch,
-     last_synced_rev) in a small sqlite at `<local-dir>/.avnsync.db`.
-     Mirrors `avn checkout` plus extra state.
+  2. **`avnsync init <url> --branch main <local>`** — create
+     `<local>/.avnsync/state.db`, do a server-side
+     `GET /repos/<repo>/list?branch=main`, fetch every file
+     listed via `GET /cat`, write to disk, populate state DB
+     with (path, parent_sha, hash, branch, sync_status="clean").
+     Mirrors `avn checkout` but persists more state.
 
-  3. **One-shot pull**. `avnsync pull` — diff
-     `last_synced_rev` → HEAD on the server (via `GET /log` +
-     `GET /cat` per changed path), apply locally, update
-     `last_synced_rev`. Skip files locally modified since
-     `last_synced_rev` and surface as conflicts.
+  3. **`avnsync status`** — read state DB, walk local dir,
+     compare each file's hash with state's local_hash. Report
+     3 columns: server-rev, local-state, drift (clean / locally
+     modified / locally deleted / new local file / unknown
+     server change). No network calls — purely local.
 
-  4. **One-shot push**. `avnsync push` — scan the watch dir
-     for files mtime-newer than `last_synced_rev`, hash them,
-     diff against server's HEAD, batch into one `POST /commit`.
+  4. **`avnsync pull`** — query `GET /log?since=parent_sha` on
+     each tracked file. For each changed file, `GET /cat` and
+     write locally IF local state is "clean." If local state
+     is "locally modified," skip + mark as conflict in state
+     DB; user resolves manually or via MB-I when it lands.
 
-  5. **Continuous mode**. `avnsync watch` — daemon shape:
-     fsnotify-shape watch on the local dir + periodic pull
-     poll. Debounce edits before pushing. SIGTERM is graceful.
+  5. **`avnsync push`** — scan tracked files for "locally
+     modified" status. For each, build a `POST /commit` body
+     with `--parent-sha`. If server rejects (409 = out-of-date),
+     mark conflict in state DB and surface in `status` output.
+     v1.x: when MB-I lands, switch to the auto-merge endpoint
+     and write back `merged_content` on success.
 
-  6. **Conflict surfacing**. Three-way merge on pull where
-     local has edits *and* server has edits — reuse `wc_merge`
-     logic if practical; surface conflicts in the sqlite state
-     and via the CLI (`avnsync status` lists them).
+  6. **`avnsync sync`** — convenience: pull then push. Single
+     command for the common case.
 
-  7. **Tests**. Two-machine simulation (two `avnsync` instances
-     against one avnserver, alternating commits, asserting
-     convergence). Driver-test pattern, same as the existing
-     suite.
+  7. **Driver test** — `avnsync/test_basic_driver.ae`. Spawn
+     avnserver, run `init` against it, modify a file locally,
+     run `push`, run `pull` on a second sync-dir against the
+     same server, assert convergence. Same `aether.driver_test`
+     pattern as the existing test suite.
 
-Open design questions (file as separate docs if they get heavy):
+### Out-of-scope for v1 (queued for v2)
 
-- **Continuous vs explicit-only.** Most svn users would expect a
-  manual push, not auto-commit-on-every-save. The watch-mode is
-  OxenSync's distinguishing feature; the question is whether we
-  keep it. **Default: watch-mode is opt-in** (`avnsync watch`),
-  with `avnsync sync` as the explicit one-shot pull-then-push.
-- **Commit message convention.** Auto-commits from watch-mode
-  need *some* message. OxenSync uses a timestamp + filename hint.
-  Acceptable; consider a `--log-template` flag.
-- **What does "no backward compat" buy us?** Permission to redesign
-  the local state schema, the CLI flags, the conflict model, and
-  the wire protocol entirely. The OxenServer-specific bits
-  (Bearer auth, oxen-based-on header, JWT token) all get dropped.
-- **Naming.** `avnsync` (this doc's working name) vs `avnd` (daemon-
-  shape) vs `avnwatch` (watch-only). Decide before step 1.
+- Watch mode (`avnsync watch` daemon).
+- TUI status display.
+- Webhook receiver (avnserver has no webhook system).
+- Tray UI (no Aether GUI binding).
+- macOS / Windows binaries (avn is Linux-only).
+- Auto-commit message conventions, debounce, exponential backoff,
+  idle-cycle slowdown — daemon concerns.
+- MB-I (server-side auto-merge) — parallel work; v1 functions
+  without it (conflicts fail loudly; v1.x adopts).
 
-Effort estimate: substantial — comparable to the original OxenSync
-build (~4 KLOC Go ≈ 3-4 KLOC Aether given the stdlib leverage).
-Multi-round, on the order of the merge-ledger (MB-H) below in scope.
+### Build layout
+
+`avnsync/` at repo root, sibling to `avn/` / `avnadmin/` /
+`avnserver/`. Own `.build.ae`, own `main.ae`, no `module.ae`
+needed initially (everything in main.ae like `avn/` does).
+
+Imports v1 will pull in: `client/module.ae` (for the avn HTTP
+protocol — remote_cat, remote_log, remote_commit_*),
+`contrib.sqlite` (state.db), `std.fs`, `std.os`, `std.string`,
+`ffi.openssl` (file hashing).
+
+Effort: medium. v1 is ~1-2 KLOC of Aether, multi-round at the
+baby-commit cadence.
+
+## MB-I — server-side auto-merge (parallel to AvnSync v1)
+
+**New server feature** picked by Q2 of the 2026-05-20 AvnSync
+design pass. The OxenServer feature AvnSync's UX depends on for
+"invisible merges of non-conflicting concurrent text edits."
+Without MB-I, AvnSync surfaces conflicts to users as failed pushes
+and they reconcile manually (v1.0 acceptable; v1.x improves).
+
+### What it does
+
+Extends `POST /commit` (or adds a new endpoint, TBD) so the server
+attempts a 3-way line-level merge when the incoming `--parent-sha`
+is behind HEAD AND the path has been modified between
+parent_sha and HEAD. If the merge succeeds (no overlapping
+line-edits), commit proceeds with the merged content and the
+response carries `merged_content` so the client can write it back
+locally.
+
+### Roughly
+
+1. `POST /commit` with `--parent-sha = old_sha` for a file the
+   server's HEAD has touched since `old_sha`.
+2. Server fetches: (a) file content at `old_sha` (the common base),
+   (b) file content at HEAD, (c) content from the request body.
+3. Server attempts 3-way merge — `diff3 -m`-equivalent at the
+   line level for text files; failure for binary.
+4. If merge clean: write the merged content as a new commit. Return
+   `{rev: N, sha: ..., merged_content: "<merged bytes>"}` so the
+   client can update its local copy without a separate `GET /cat`
+   round-trip.
+5. If merge conflicts (overlapping line-edits): return 409 with
+   `merged_content` carrying conflict markers (`<<<<<<<`, `=======`,
+   `>>>>>>>` SVN-style). Client surfaces.
+
+### Baby-commit plan
+
+  i.1. Library: `repo_storage/text_merge.ae` — pure 3-way line-merge
+       function `text_merge(base, ours, theirs) -> (string, int)`
+       returning (merged_or_conflict, conflict_count). Reuses
+       `delta/` machinery? Or `working_copy/` already has merge?
+       Investigate at the start.
+
+  i.2. Detection logic in `commit_from_body` — if parent_sha is
+       behind HEAD on any path being committed, route to the
+       merge path.
+
+  i.3. Response shape — add optional `merged_content` field to
+       the commit response JSON. Client side (avn) handles it.
+
+  i.4. AvnSync v1.x switch — when v1 push gets a 200 response
+       with `merged_content`, write it back. When v1 push gets
+       a 409 with `merged_content` (conflict), write conflict
+       markers and surface in `avnsync status`.
+
+Effort: medium-large. The text_merge primitive is the bulk; the
+rest is glue. The `working_copy/` module's existing merge code
+may be repurposable — that's the first investigation.
+
+Filed for parallel work with AvnSync v1; doesn't block v1's
+initial CLI primitives.
 
 ## MB-H — Server-side merge ledger (replacing `svn:mergeinfo`)
 

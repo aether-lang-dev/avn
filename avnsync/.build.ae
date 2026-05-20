@@ -1,0 +1,30 @@
+import build
+import aether
+import aether (source, output, regen, regen_with, extra_source, link_flag)
+
+main() {
+    b = build.start()
+    aether.program(b) {
+        source("main.ae")
+        output("avnsync")
+        // Same link surface as avn — sqlite for the state DB,
+        // openssl/zlib/ssl from the client + crypto helpers.
+        link_flag("-laether_sqlite")
+        link_flag("-lsqlite3")
+        link_flag("-lz")
+        link_flag("-lssl")
+        link_flag("-lcrypto")
+        // aeb 8dc7846+ auto-expands transitive *imports*, but
+        // the repo_storage module's `extern repos_*` decls aren't
+        // followed by the expander (externs ≠ imports). Mirror
+        // avn/.build.ae's full transitive set declared by hand
+        // until that aeb gap closes (sibling Claude has the
+        // follow-up filed).
+        regen_with("../client/module.ae", "fs,os,net")
+        regen_with("../util/module.ae", "fs")
+        regen_with("../working_copy/module.ae", "fs,os,net")
+        regen_with("../repo_storage/module.ae", "fs,os")
+        regen_with("../repos/module.ae", "fs,net,os")
+        regen("../ffi/openssl/module.ae")
+    }
+}

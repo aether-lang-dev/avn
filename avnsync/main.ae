@@ -1,0 +1,130 @@
+// avnsync — filesystem sync client for avnserver. The Aether
+// rewrite of OxenSync (~/scm/AetherThings/OxenSync/, Go),
+// designed clean-slate against avn's HTTP protocol with no
+// backward-compat to OxenServer.
+//
+// v1 shape (CLI-first per the 2026-05-20 design pass):
+//
+//   avnsync init <url> --branch <name> <local-dir>
+//                           — checkout HEAD of <url>'s branch
+//                             into <local-dir>, create state DB
+//                             at <local-dir>/.avnsync/state.db.
+//   avnsync status         — local-only check; report drift
+//                             (clean / locally-modified /
+//                             locally-deleted / new / unknown
+//                             server change).
+//   avnsync pull           — fetch server-side changes since
+//                             last sync, write locally for any
+//                             file marked "clean."
+//   avnsync push           — upload locally-modified files via
+//                             POST /commit with --parent-sha.
+//   avnsync sync           — pull then push.
+//   avnsync watch          — daemon mode. Deferred to v2;
+//                             prints a "not yet" stub for now.
+//   avnsync help           — usage.
+//
+// This file is intentionally a skeleton — every subcommand is
+// stubbed. The dispatch shape lands first so the binary builds
+// and tests can be wired against it; subcommand bodies fill in
+// across subsequent baby commits.
+//
+// See TODO.md "AvnSync v1 — filesystem-sync client" for the
+// full design + step-by-step plan.
+
+import std.os
+import std.string
+
+extern aether_args_count() -> int
+extern aether_args_get(index: int) -> string
+
+// ---- subcommand stubs ----------------------------------------
+
+cmd_init_() -> int {
+    println("avnsync init: not yet implemented (TODO step 2)")
+    println("  expected: avnsync init <url> --branch <name> <local-dir>")
+    return 1
+}
+
+cmd_status_() -> int {
+    println("avnsync status: not yet implemented (TODO step 3)")
+    return 1
+}
+
+cmd_pull_() -> int {
+    println("avnsync pull: not yet implemented (TODO step 4)")
+    return 1
+}
+
+cmd_push_() -> int {
+    println("avnsync push: not yet implemented (TODO step 5)")
+    return 1
+}
+
+cmd_sync_() -> int {
+    println("avnsync sync: not yet implemented (TODO step 6 — pull then push)")
+    return 1
+}
+
+cmd_watch_() -> int {
+    println("avnsync watch: deferred to v2 (needs std.fs.watch — filed upstream)")
+    println("  for now, run `avnsync sync` periodically by hand or via cron.")
+    return 1
+}
+
+cmd_help_() -> int {
+    println("avnsync — filesystem sync client for avnserver")
+    println("")
+    println("Usage: avnsync <subcommand> [args]")
+    println("")
+    println("Subcommands:")
+    println("  init <url> --branch <name> <local-dir>")
+    println("                  Pair a local directory with a server branch.")
+    println("                  Fetches HEAD into <local-dir>, creates the")
+    println("                  state DB at <local-dir>/.avnsync/state.db.")
+    println("")
+    println("  status          Local-only check: report which tracked files")
+    println("                  have drifted (clean / locally-modified /")
+    println("                  locally-deleted / new / unknown server change).")
+    println("                  No network calls.")
+    println("")
+    println("  pull            Fetch server-side changes since last sync.")
+    println("                  Locally-modified files are skipped + flagged")
+    println("                  as conflicts.")
+    println("")
+    println("  push            Upload locally-modified files to the server.")
+    println("                  Out-of-date files (server has changed since")
+    println("                  last pull) fail with a conflict marker.")
+    println("")
+    println("  sync            Convenience: pull then push.")
+    println("")
+    println("  watch           Daemon mode — deferred to v2.")
+    println("")
+    println("  help            This help.")
+    println("")
+    println("State DB: <sync-dir>/.avnsync/state.db (sqlite).")
+    println("Auth: inherits avn's placeholder X-Svnae-User.")
+    return 0
+}
+
+// ---- entry ---------------------------------------------------
+
+main() {
+    n = aether_args_count()
+    if n < 2 {
+        cmd_help_()
+        return 1
+    }
+    sub = aether_args_get(1)
+    if string.equals(sub, "init")    == 1 { return cmd_init_() }
+    if string.equals(sub, "status")  == 1 { return cmd_status_() }
+    if string.equals(sub, "pull")    == 1 { return cmd_pull_() }
+    if string.equals(sub, "push")    == 1 { return cmd_push_() }
+    if string.equals(sub, "sync")    == 1 { return cmd_sync_() }
+    if string.equals(sub, "watch")   == 1 { return cmd_watch_() }
+    if string.equals(sub, "help")    == 1 { return cmd_help_() }
+    if string.equals(sub, "--help")  == 1 { return cmd_help_() }
+    if string.equals(sub, "-h")      == 1 { return cmd_help_() }
+    println("avnsync: unknown subcommand '${sub}'")
+    println("Run 'avnsync help' for usage.")
+    return 2
+}
