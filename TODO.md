@@ -36,6 +36,17 @@ sweep finished through Round 206.
 > `aether/emit-lib-alias-stubs-swallow-side-effects.md`. Same
 > investigation wall as the prior session.
 >
+> **(4) repo_storage prefix-collision drop** (A6, new this round)
+> — `--emit=lib`'s type-info export filter drops any public
+> function whose name is a strict prefix of another public
+> function in the same module. Symptom: consumer sees
+> "Undefined function" / "returns UNKNOWN, not a tuple" on a
+> bare-name call, even though the function is fully defined.
+> Same emit=lib code path as (3); different visible symptom.
+> Worked around in MB-I i.1 by renaming `text_merge` →
+> `srv_text_3way_merge`. Filed:
+> `aether/emit-lib-export-filter-drops-prefix-shadowed-symbols.md`.
+>
 > See the "Delta-dir-storage round — BLOCKED", "gh-issue #2 —
 > BLOCKED", and "Aether-side asks awaiting upstream" sections
 > below.
@@ -399,11 +410,25 @@ locally.
 
 ### Baby-commit plan
 
-  i.1. Library: `repo_storage/text_merge.ae` — pure 3-way line-merge
-       function `text_merge(base, ours, theirs) -> (string, int)`
-       returning (merged_or_conflict, conflict_count). Reuses
-       `delta/` machinery? Or `working_copy/` already has merge?
-       Investigate at the start.
+  i.1. **DONE — commit `e480879`.** Pure 3-way line-merge
+       primitive `repo_storage.srv_text_3way_merge(base, ours,
+       theirs) -> (string, int)`. Status: -1=error, 0=clean,
+       1=conflict (markers labelled OURS/BASE/THEIRS in the
+       returned bytes). Implementation mirrors
+       `working_copy/merge3`'s diff3 wrapper (write three /tmp
+       files; shell out to `/usr/bin/diff3 -m`; capture stdout).
+       Pure server-side: no working_copy import. Future
+       consolidation into a util-layer primitive deferred until
+       i.2 wiring shape is proven. Unit test
+       `util/test_text_merge.ae` (5 cases, 18/18 PASS:
+       non-overlap-clean, conflict-with-markers, identity,
+       only-ours, only-theirs).
+
+       **Name forced** by an emit=lib export-filter quirk
+       (filed as `A6` below): the bare name `text_merge` was
+       a prefix of the helper functions in the same module
+       and got dropped from the lib's type-info surface.
+       `srv_text_3way_merge` is the workaround.
 
   i.2. Detection logic in `commit_from_body` — if parent_sha is
        behind HEAD on any path being committed, route to the
@@ -417,9 +442,10 @@ locally.
        a 409 with `merged_content` (conflict), write conflict
        markers and surface in `avnsync status`.
 
-Effort: medium-large. The text_merge primitive is the bulk; the
-rest is glue. The `working_copy/` module's existing merge code
-may be repurposable — that's the first investigation.
+Effort: medium-large. i.1 is done; the rest is glue.
+i.2 onwards reuses the `working_copy/` module's existing
+merge3 wrapper for client-side WC merges — server-side is now
+self-contained.
 
 Filed for parallel work with AvnSync v1; doesn't block v1's
 initial CLI primitives.
