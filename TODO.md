@@ -5,22 +5,40 @@ Tests are 32/32 green at HEAD (bash integration suite) plus 8/8
 Aether-native unit tests; 100% Aether (zero hand-written C); naming
 sweep finished through Round 206.
 
-> **⚠ ACTIVE UPSTREAM SNAFU (2026-05-20)** — delta-dir-storage round
-> is **BLOCKED** by a cross-module binary-string extern-boundary bug
-> in aetherc. Step 1 (D-rep envelope) landed; step 2 (tests) surfaced
-> the blocker; step 3 (`rebuild_dir` wiring) cannot land without
-> upstream first. **Needs the Aether-maintaining Claude to act on**
-> `~/scm/AetherThings/aether/binary-string-extern-boundary-blocks-delta-dir-storage.md`
-> — that filing has the full reproducer
-> (`aeb repo_storage/.tests-rep_delta.ae`), the in-memory probe
-> showing it's not a disk issue, and three concrete ask shapes
-> (clarify `@aether string` recipe / new `@binary` annotation /
-> document the `std.config` registry workaround). The same bug is
-> the F1/F2 deferral from Round 226/227; delta-dir-storage is now
-> the production caller that brings it due.
+> **⚠ ACTIVE UPSTREAM SNAFUS (2026-05-20)** — **two** avn roadmap
+> items are blocked by the same family of binary-string boundary
+> issues in the Aether stdlib. Three filings already in
+> `~/scm/AetherThings/aether/`; need the Aether-maintaining Claude
+> to act.
 >
-> See the "Delta-dir-storage round — BLOCKED" section below and
-> "Aether-side asks awaiting upstream → A3" further down.
+> **(1) delta-dir-storage round** — disk O(N²) fix. Step 1 landed
+> (D-rep envelope); step 2 (tests) surfaced
+> `delta.svndiff_decode_apply`-from-sibling-module returns
+> `out_len=1` (extern boundary strips AetherString header,
+> receiver's `string.char_at` strlen-truncates at byte 4 = NUL).
+> Step 3 (rebuild_dir wiring) cannot land. Filed:
+> `aether/binary-string-extern-boundary-blocks-delta-dir-storage.md`.
+>
+> **(2) gh-issue #2 lzf wire envelope** — wire-bytes savings.
+> Steps 1+2+3 all landed (`a32f61e` / `261430f` / `7c5e54b`); the
+> client-side lzf wrapper, the commit-body compression, and the
+> server-side decompress hook are all wired. End-to-end fails
+> because **`std.http`'s body transport truncates binary at the
+> first NUL** — client emits 237 lzf bytes, server receives 112,
+> decompress correctly errors. Filed:
+> `aether/std-http-body-truncates-at-nul.md`. Same root family
+> as (1) but a different stdlib surface.
+>
+> **(3) repo_storage debug observability** — `--emit=lib` alias
+> stubs swallow function-body side effects (println,
+> `io.stderr_write`, `fs.append_file`), making the `branch_create`
+> 11/12 residual undebuggable. Filed:
+> `aether/emit-lib-alias-stubs-swallow-side-effects.md`. Same
+> investigation wall as the prior session.
+>
+> See the "Delta-dir-storage round — BLOCKED", "gh-issue #2 —
+> BLOCKED", and "Aether-side asks awaiting upstream" sections
+> below.
 
 ## Delta-dir-storage round — BLOCKED on upstream Aether
 
@@ -95,9 +113,55 @@ should pass without code changes. Then add the file to
   round would consolidate long delta chains into a new raw root
   + fresh deltas off it. Same shape as `git gc`.
 
-## gh-issue #2 — lzf compression for the commit-upload wire path
+## gh-issue #2 — lzf compression — BLOCKED on upstream
 
 <https://github.com/aether-lang-org/avn/issues/2>
+
+**Steps 1, 2, 3 all landed** but end-to-end is blocked by the
+binary-string-boundary issue in `std.http`. Wire bodies get
+strlen-truncated at the first NUL byte despite explicit `length`
+arguments to `set_body`. Client emits N bytes; server receives
+≤ first-NUL bytes. Filed
+`~/scm/AetherThings/aether/std-http-body-truncates-at-nul.md`
+with full reproducer.
+
+Committed today:
+- `a32f61e` step 1 — client-side `lzf_compress_`/`lzf_decompress_`
+  wrappers in `client/module.ae`.
+- `261430f` step 2 — `should_lzf_()` env-var gate +
+  `post_commit_()` lzf-aware POST helper + parallel
+  `post_commit_for_rev_*` variants; `remote_commit_finish` and
+  `_with_sha` route through the new helpers. Default off; with
+  `AVN_LZF=1` env, commits go lzf'd.
+- `7c5e54b` step 3 — server hook in `commit_from_body` that
+  detects `Content-Encoding: x-lzf` + `X-Avn-Raw-Length` and
+  decompresses. Default off; suite 346 green.
+
+When the std.http blocker clears (no avn source change needed),
+the AVN_LZF=1 path will work end-to-end, and:
+
+  4. **Capability advertisement** — optional. Skip until the
+     bench shows the round-trip win and someone wants the
+     negotiation.
+
+  5. **Driver test for the e2e lzf round-trip.** Once
+     std.http transports binary correctly, add a driver test
+     that fixture-spawns avnserver, commits with `AVN_LZF=1`,
+     reads back the stored blob, and asserts equality with the
+     original content.
+
+  6. **Bench round.** 5000-commit run with `AVN_LZF=1`; measure
+     wall time + RSS vs. baseline.
+
+  7. **Extend to `path_put`** (and possibly merge / copy bodies).
+
+Workaround if priority is high: base64-wrap the lzf bytes for
+transport to dodge the NUL issue. ~33% overhead, eats most of the
+lzf wire-bytes win — tactical fallback only.
+
+---
+
+Original design (preserved for context when the blocker clears):
 
 Add a wire-only lzf envelope to the **commit-upload** path: client
 lzf-compresses the request body, server un-lzf's on receive, then
@@ -941,6 +1005,48 @@ avn-vs-svn divergence after RSS landed (RSS now plateaus at ~17 MB
 at 1500 commits, below svnserve's 32 MB). delta-dir-storage is the
 fix. Spec is implementation-ready. Step 1 landed. Steps 2-3 wait
 on this unblock.
+
+### A4. ⚠ `std.http` body transport truncates binary at first NUL — **blocks gh-issue #2 lzf**
+
+**Same-family blocker as A3, different stdlib surface.** Filed
+`~/scm/AetherThings/aether/std-http-body-truncates-at-nul.md` on
+2026-05-20.
+
+`std.http.client.set_body(req, bytes, length, content_type)` takes
+an explicit `length` parameter, but if the bytes contain embedded
+NULs the actual wire body gets truncated at the first NUL.
+Verified end-to-end: client lzf-compresses 5548-byte JSON commit
+body → 237 binary bytes (with NULs from lzf back-references);
+`set_body(req, cbytes, 237, ...)` is called explicitly with
+`length=237`; server-side `request_body` returns **112 bytes**
+(truncated at the first NUL). In-process lzf round-trip works
+fine, so `std.lzf` itself is binary-safe — the bug is in `std.http`
+wire transport using `strlen` rather than honoring the explicit
+length.
+
+**What we want**:
+
+1. **`set_body` honors the explicit length end-to-end.** Whatever
+   chain component currently strlen()s the buffer (most likely
+   the Content-Length emit or the buffer-copy step) should use
+   the explicit `length` argument. HTTP itself is binary-safe;
+   the API surface is too — the implementation just disagrees.
+2. **Alternatively, a `set_body_binary(req, bytes, length, …)`
+   variant** that explicitly promises N bytes regardless of NULs.
+   Today's text callers stay on the legacy path.
+3. **Document in `std.http.client.help.md` + `std.http.server.help.md`**
+   the binary-body restriction (until it's fixed). Today the API
+   shape suggests it works.
+
+**Impact on avn**: gh-issue #2 is the wire-bytes win — lzf'd
+commit body uses ~5% the bandwidth of plain. Steps 1+2+3 all
+landed in code (`a32f61e` / `261430f` / `7c5e54b`); end-to-end
+blocked. Same shape would affect any future avn HTTP path that
+carries binary (dump/load streams over HTTP, packfile transport
+if we ever build one, …).
+
+avn-side workaround if priority is urgent: base64-wrap the lzf
+bytes. ~33% overhead, eats most of the lzf win. Tactical only.
 
 ### A1. Per-process actor refs (low priority — the `std.config` answer
 ships and works for our use case, but the actor-singleton pattern
