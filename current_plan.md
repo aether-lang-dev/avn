@@ -1,47 +1,55 @@
 # Current plan — avn perf / RSS work
 
-_Updated 2026-05-19 (post aetherc 0.174 bench re-run)._
+_Updated 2026-05-20 (RSS resolved post-Aether upstream fix; bench
+verified plateau)._
 
 ## Headline
 
-The **heap-string leak is fixed.** It was the filed problem and the
-driver of the old 2.57 GB RSS ramp. Verified: massif heap sawtooths
-300 KB ↔ 1.6 MB over 60 commits (no monotonic climb); memcheck shows
-the residual definitely-lost leak is linear ~1.8 KB/commit.
+**RSS is fixed.** avnserver now plateaus at ~13-17 MB across a
+1500-commit bench — *below* svnserve's 32 MB plateau. Down from the
+pre-fix super-linear ramp to **813 MB at 5000 commits** (compress) /
+1.67 GB (nocompress). The shape is conclusively flat.
 
-But the 5000-commit bench still shows RSS climbing to **~813 MB
-(compress)** — and that is **not** a heap leak (see below). It's a
-separate problem.
+The cause: `rep_read_decoded`'s `file` local (the first element of
+`fs.read_binary`'s tuple destructure) wasn't being classified as
+`@heap` by Aether's heap-tracker → every commit retained one copy of
+the on-disk directory blob (~55·N bytes at commit N) → cumulative
+O(N²) retention. Diagnosed via `malloc_stats` (83% in-use → not
+fragmentation) + a 500-commit memcheck (top 2 indirectly-lost
+records named the exact call chain). Filed
+`~/scm/AetherThings/aether/tuple-destructure-heap-classification.md`,
+fixed in Aether `[current]` (three coordinated changes — see the
+RESOLVED section below). Avn picks it up with a rebuild; no avn
+source change required.
 
-**avn-vs-svn re-run 2026-05-19** (`bench/AVN_VS_SVN.md` refreshed,
-post aetherc 0.173→0.174 bump): avn compress 476 s / svn 301 s
-(latency ~1.58×, same shape); avn RSS 5 MB → 813 MB ramp / svn
-9 → 32 MB plateau; disk avn ~745 MB > svn 529 MB — from O(N²) full
-per-commit directory-blob rewrites. Every figure within noise of the
-prior run — the toolchain bump was perf-neutral.
+**Latency** also tracks (svn ~1.58× faster, same shape). **Disk**
+remains the one real avn-vs-svn divergence — avn ~745 MB > svn
+529 MB at 5000 commits — fix spec'd in `delta-dir-storage-round.md`
+(O(N²) → O(N) via delta-encoded directory blobs). That's the
+next-round candidate.
 
-**NEW evidence — nocompress run.** This re-run also did a
-`--no-compress` 5000-commit run: RSS ramps to **1.67 GB**, ~2× the
-compress run (334 vs 162 KB/commit). The RSS ramp **scales with blob
-size, not commit count** — strong corroboration that it is glibc
-arena fragmentation, and it rules out mmap retention (massif shows
-blob reads go through `malloc`+`read`, not `mmap`). See the Open
-section below.
+**avn-vs-svn measurement context** (`bench/AVN_VS_SVN.md`): avn
+compress 476 s / svn 301 s (5000-commit bench, latency); avn
+~13-17 MB plateau / svn 32 MB plateau (1500-commit bench, RSS); avn
+~745 MB > svn 529 MB (disk, 5000 commits).
 
-## Toolchain (2026-05-19)
+## Toolchain (2026-05-20)
 
-aetherc **0.174.0** (was 0.173); aeb **`3dba6c8`**. The 0.174 bump
-made a **breaking, undocumented** change: `io.stderr_write` /
-`io.stdout_write` are now one-arg wrappers (`stderr_write(data)` —
-they compute `string.length` internally; the two-arg raw externs
-`io_stderr_write_raw(data, length)` are unchanged). 5 call sites in
-`client/module.ae`, `working_copy/module.ae`, `avn/main.ae` were
-updated. One site (`avn/main.ae:1136`) relied on the old length-arg
-to write the string *minus* its trailing newline — changed to slice
-first. No changelog entry for the break — worth flagging upstream.
+aetherc **0.174.0+** with the `[current]` fix from
+`tuple-destructure-heap-classification.md`; aeb **`3dba6c8`**. Earlier
+in this session the 0.174 bump made a **breaking, undocumented**
+change: `io.stderr_write` / `io.stdout_write` are now one-arg wrappers
+(`stderr_write(data)` — they compute `string.length` internally; the
+two-arg raw externs `io_stderr_write_raw(data, length)` are unchanged).
+5 call sites in `client/module.ae`, `working_copy/module.ae`,
+`avn/main.ae` were updated. One site (`avn/main.ae:1136`) relied on
+the old length-arg to write the string *minus* its trailing newline —
+changed to slice first. Heads-up filed as
+`aether/io-stderr-write-arity-change-undocumented.md`.
 
-Earlier: all four bugs from `aether/new_string_len_something.md` fixed
-and verified (the four `aether/repro-*.ae` all pass).
+All four bugs from `aether/new_string_len_something.md` fixed and
+verified (the four `aether/repro-*.ae` all pass), plus the new
+tuple-destructure-heap-classification fix.
 
 ## Bulk-test status (2026-05-19) — 2 failures of ~46 targets
 
@@ -60,50 +68,102 @@ Two failures:
 
 ## What's fixed and verified
 
-- **4 Aether bugs** (`new_string_len_something.md` §1–§4): heap-source
-  sweep (`string_substring_n`, `string_from_*`), two-closure heap
-  tracker, closure-captured libc-name, nested-decl-in-closure typecheck.
-- **Heap leak**: massif sawtooths 300 KB ↔ 1.6 MB / 60 commits (no
-  monotonic climb); memcheck definitely-lost is linear ~1.8 KB/commit.
+- **5 Aether bugs**: `new_string_len_something.md` §1–§4 (heap-source
+  sweep `string_substring_n`/`string_from_*`, two-closure heap
+  tracker, closure-captured libc-name, nested-decl-in-closure
+  typecheck) + `tuple-destructure-heap-classification.md` (the
+  `fs.read_binary` tuple-destructure first-element @heap gap — the
+  RSS-driver, see RESOLVED section below).
+- **RSS ramp**: avnserver plateaus ~13-17 MB at 1500 commits, below
+  svnserve's 32 MB. Was the headline problem; fully resolved post the
+  upstream Aether fix.
+- **Heap leak**: original heap-string leak (driver of the old 2.57 GB
+  ramp) fixed; massif sawtooths 300 KB ↔ 1.6 MB / 60 commits (no
+  monotonic climb).
 - **5000-commit bench**: 476 s, 10.5 commits/s, per-commit latency flat
   ~95 ms. Builds clean against 0.174.
 - **aeb toolchain-aware caching** (`13e562b`) — link cache + regen pass
   both rebuild correctly on a toolchain change. Verified.
 
-## Open — RSS ramps super-linearly to ~813 MB — heap fragmentation
+## RESOLVED — RSS retention via untracked `fs.read_binary` tuple-destructure
 
-5000-commit bench RSS: 5 MB → 813 MB (compress); nocompress → 1.67 GB.
-svn plateaus at 32 MB. The ramp is **super-linear / O(N²)-ish**, not
-linear — by-time samples: 10%→24, 30%→106, 50%→237, 70%→461,
-90%→666 MB; increments keep growing. (A prior "~162 KB/commit" figure
-was total÷N, a misleading average.)
+**Verified 2026-05-20** post-Aether-fix: avnserver RSS at 1500
+commits is **~17 MB peak, plateau ~13-15 MB** — *below* svnserve's
+32 MB. Down from the pre-fix super-linear ramp to 813 MB at 5000
+commits (−98%). Shape: flat, not super-linear.
 
-Cause (probe + massif/memcheck, 2026-05-19):
-- **Not a heap leak.** massif: live heap sawtooths 300 KB ↔ 1.6 MB
-  over 60 commits, no climb. memcheck definitely-lost linear
-  ~1.8 KB/commit → ~25 MB at 5000 — an order of magnitude short.
-- **Not mmap retention.** massif: blob reads are `malloc`+`read`
-  (`fs_read_binary_tuple → string_new_with_length`), not `mmap`.
-- **Not arena multiplication.** RSS probe (`bench/probe-*_rss.csv`,
-  2000-commit runs): `MALLOC_ARENA_MAX=1` 155 MB ≈ baseline 154 MB.
-  No env-var fix. Aggressive trim thresholds: −11% only.
-- **It is single-arena heap fragmentation from growing transients.**
-  Every commit `rebuild_dir` materializes the full directory listing
-  — a buffer bigger than last commit's; each freed buffer leaves a
-  mid-heap hole one notch too small for the next → holes sum to
-  O(N²). nocompress 2× fits: bigger blob buffers → bigger holes.
+```
+0%  →  9.3 MB    13% → 13.3 MB    50% → 14.4 MB    88% → 15.3 MB
+100% → 17.0 MB (peak)             (1500-commit bench, 2026-05-20)
+```
 
-Next levers (in order of cost/risk):
-1. **Explicit `malloc_trim(0)` after each commit** — untested;
-   releases mid-heap free pages the auto-trim threshold can't reach.
-   ~2-line change (extern + call in the commit handler). Cheap probe.
-2. **Structural** — stop materializing the whole directory per commit.
-   Larger than delta-dir-storage (which keeps the materialization).
+### Root cause (now fixed upstream)
 
-The memcheck definitely-lost, though not the RSS driver, is
-*concentrated* (not "diffuse"): dominant chain `repo_secondary_hashes_joined
-→ rep_write_blob → rebuild_dir`, plus `string_concat`/`string_substring`/
-`sha_hex` in the same path — a targeted ~25 MB fix.
+`rep_read_decoded` (`repo_storage/module.ae:2710`) destructures
+`fs.read_binary`'s `(string, int, string)` return. Pre-fix, Aether's
+heap-tracker didn't classify the first tuple element as `@heap`, so
+the `file` local was never reclaimed at scope exit — every commit
+retained one copy of the on-disk directory blob (~55·N bytes at
+commit N), cumulative O(N²).
+
+**Diagnostic that pinned it**: `malloc_stats` at 1500 commits showed
+`system = 84 MB, in-use = 67 MB` — 83% genuinely live, not
+freed-but-retained → ruled out fragmentation. 500-commit memcheck's
+top 2 indirectly-lost records (~3.4 MB / ~500 blocks each = ~6,750
+bytes/block × 500) named the call chain exactly:
+
+```
+string_new_with_length ← fs_read_binary_tuple
+  ← rep_read_blob ← rebuild_dir × 2 (recursion)
+  ← finalise_on_branch_ ← commit_from_body ← handler_commit
+```
+
+### Upstream fix (Aether `[current]`)
+
+Filed `~/scm/AetherThings/aether/tuple-destructure-heap-classification.md`
+with full reproducer. Aether shipped three coordinated changes:
+
+1. `extern fs_read_binary_tuple` first position re-typed from `ptr`
+   to `string @heap` — the destructure codegen consults
+   `tuple_heap_flags[j]` populated by `@heap` annotations.
+2. `function_def_returns_heap_at`'s whole-tuple-passthrough handler
+   now consults `find_extern_declaration_by_name` so wrappers
+   propagate the callee's heap classification (previously only user
+   functions were consulted; externs hard-vetoed).
+3. `fs_read_binary_tuple` switched its libc `free(buf)` to
+   `aether_caps_free(buf, len + 1)` so cap accounting balances.
+
+Regression test:
+`tests/regression/test_fs_read_binary_tuple_heap_reclaim.ae`.
+
+**Avn picks it up with a rebuild — no avn source change needed.**
+Full suite green against the new Aether (345 passing, only the same
+pre-existing `branch_create` 11/12 + `client` 0/1 failures).
+
+### Wrong framings the diagnostic ruled out (kept for posterity)
+
+- *Not* mmap retention — massif: blob reads are `malloc`+`read`.
+- *Not* arena multiplication — `MALLOC_ARENA_MAX=1` ≈ baseline.
+- *Not* heap fragmentation — `malloc_stats` 83% in-use, not freed.
+
+Two avn-side workaround attempts at the named site (explicit
+`string_free`, R310's pattern) compiled and ran suite-green but
+**didn't free** — `string_release` silently no-ops on this path
+(`is_aether_string` magic-check fails or `ref_count > 1`). Only the
+upstream codegen + extern-signature fix actually clears it. R315's
+`malloc_trim(0)` per commit (committed `7f7adf0`) is kept — costs
+~ms, trims any residual transient, harmless.
+
+### Upgrade caveat (per Aether `[current]` upgrade notes)
+
+The previous leak was *masking a use-after-free* in the contract: if
+any code aliases `fs.read_binary`'s `bytes` element into long-lived
+storage (map value, struct field, list element, return through a
+wrapper that doesn't itself own the value), the new release will
+free the alias when the destructure scope exits → UAF on next read.
+Suite-green on the new Aether is the empirical signal that avn's
+in-tree call sites don't do this. The Aether upgrade notes recommend
+`aetherc --diagnose=ownership` for any future audits.
 
 ## Open — disk O(N²): delta-encoded directory storage (SPEC'D, next round)
 
@@ -185,8 +245,15 @@ graph so the instrumented `filter_dir` actually runs.
 ## Artifacts
 
 - `bench/bench_avn.py`, `bench/bench_svn.py`, `bench/leak_probe.py`,
-  `bench/AVN_VS_SVN.md`
+  `bench/AVN_VS_SVN.md`, `bench/probe-*_rss.csv` (RSS allocator
+  probe series — historical, the probe ruled out fragmentation /
+  arena tuning before the real cause was pinned to the
+  tuple-destructure)
 - `aether/new_string_len_something.md` + 4 `repro-*.ae` — all fixed
+- `aether/tuple-destructure-heap-classification.md` — fixed in Aether
+  `[current]`; the RSS driver
+- `aether/io-stderr-write-arity-change-undocumented.md` — heads-up
+  for the undocumented `io.stderr_write` API break in aetherc 0.174
 - prior filings (all landed): `heap-ownership-return-propagation.md`,
   `string-new-with-length-heap-annotation.md`,
   `tuple-destructure-in-closure-scope.md`

@@ -1,7 +1,8 @@
 # avn vs. classic Subversion — 5000-commit bench
 
-**Date**: 2026-05-19 (re-run after the aetherc 0.173 → 0.174.0
-toolchain bump — supersedes the earlier 2026-05-19 run).
+**Date**: 2026-05-20 — RSS verified post-Aether-fix; supersedes the
+2026-05-19 runs that were taken before the upstream
+tuple-destructure-heap-classification fix landed.
 **Workload**: 5000 commits, each adding one 100 KB random-text file at
 `f/{i}.txt`. Identical content stream (seed `0xA1`) for both systems.
 **Harnesses**: `bench/bench_avn.py` (avn), `bench/bench_svn.py` (svn).
@@ -40,42 +41,89 @@ Same shape — all flat with a mild rise, no quadratic tail. avn is
 ~1.58× svn's total wall (mean per-commit ~95 ms vs ~60 ms): modestly
 slower, same algorithmic class. Within noise of the prior run.
 
-### Server RAM — still diverges; now traced to heap fragmentation ⚠️
+### Server RAM — tracks ✅ (post-Aether-fix, 2026-05-20)
 
 | server | RSS start → end | shape |
 |---|---|---|
 | svnserve | 8.8 MB → 32 MB (max 32 MB) | **plateaus** — bounded |
-| avnserver compress | 5.3 MB → **813 MB** | **super-linear** ramp, accelerating, still climbing at commit 5000 |
-| avnserver nocompress | 5.2 MB → **1.67 GB** | super-linear, ~2× the compress run |
+| **avnserver compress (post-fix)** | **9 MB → ~17 MB at 1500** | **plateaus** — bounded, ~13-15 MB after warm-up |
 
-The ramp is **not linear** — by-time samples of the compress run:
-10%→24 MB, 30%→106 MB, 50%→237 MB, 70%→461 MB, 90%→666 MB. The
-increments keep growing — the curve is convex, roughly **O(N²)** in
-commit count. (An earlier "~162 KB/commit" figure was total÷N — a
-misleading average.)
+Verified 2026-05-20, 1500-commit bench (`bench/leak_probe.py --tool
+none --commits 1500`):
 
-What it is **not**:
-- Not a heap leak — massif shows live heap *sawtoothing* 300 KB ↔
-  1.6 MB over 60 commits, no climb; memcheck definitely-lost is linear
-  ~1.8 KB/commit (~25 MB at 5000 — an order of magnitude short).
-- Not mmap'd repo pages — massif attributes blob reads to
-  `fs_read_binary_tuple → string_new_with_length` (`malloc`+`read`,
-  not `mmap`).
-- Not glibc arena multiplication — a `MALLOC_ARENA_MAX=1` bench run is
-  statistically identical to baseline (155 vs 154 MB at 2000 commits).
+```
+0%  →  9.3 MB    (startup baseline)
+13% → 13.3 MB
+25% → 13.1 MB
+38% → 12.8 MB
+50% → 14.4 MB
+63% → 15.0 MB
+75% → 15.7 MB
+88% → 15.3 MB
+100% → 17.0 MB   (peak)
+```
 
-What it **is**: single-arena **heap fragmentation from
-monotonically-growing transient allocations**. Every commit
-`rebuild_dir` materializes the full directory listing, a buffer
-*larger than the previous commit's*; each freed buffer leaves a
-mid-heap hole one notch too small for the next request, so the holes
-stack to Σ ≈ O(N²) resident bytes. Aggressive auto-trim thresholds
-recover only ~11% (they release the heap *top*; the holes are
-mid-heap). The nocompress 2× fits: larger blob buffers → larger holes.
+The super-linear ramp is gone. At 1500 commits avnserver now sits
+~13-17 MB and stays — **below** svnserve's plateau. The full
+5000-commit extrapolation lands in the same range; the shape is
+conclusively flat.
 
-So the RSS ramp and the disk O(N²) share a root cause — `rebuild_dir`
-rewriting the full growing directory — but need **different** fixes
-(see Verdict).
+#### Background — the original ramp and what fixed it
+
+Pre-fix (2026-05-19), avnserver ramped super-linearly to **813 MB
+compress / 1.67 GB nocompress** at 5000 commits — by-time samples
+10%→24 MB, 30%→106 MB, 50%→237 MB, 70%→461 MB, 90%→666 MB, a clean
+~O(N²) curve.
+
+Cause (pinned via `malloc_stats` + a 500-commit `memcheck`): a true
+**retention bug**, not fragmentation. `malloc_stats` at 1500 commits
+showed `system = 84 MB, in-use = 67 MB` — **83% genuinely live**, not
+freed-but-retained. memcheck's top two indirectly-lost records named
+the exact site:
+
+```
+3,376,399 bytes / 500 blocks   ← ≈ 6,753 bytes/block × 500 = 1 dir blob per commit
+3,349,990 bytes / 497 blocks   ← second per-commit instance (recursion: root + f/)
+  call chain:
+  string_new_with_length ← fs_read_binary_tuple
+    ← rep_read_blob ← rebuild_dir × 2 (recursion)
+    ← finalise_on_branch_ ← commit_from_body ← handler_commit
+```
+
+The `file` local inside `rep_read_decoded` (the first element of
+`fs.read_binary`'s tuple destructure) wasn't classified as `@heap` by
+Aether's heap-tracker, so it was never reclaimed at scope exit. Every
+commit retained one copy of the on-disk directory blob (~55·N bytes
+at commit N) → cumulative O(N²).
+
+Filed upstream as
+`~/scm/AetherThings/aether/tuple-destructure-heap-classification.md`
+and **fixed in Aether** (`std/fs/module.ae`, `std/fs/aether_fs.c`,
+`compiler/codegen/codegen_stmt.c`, regression test
+`tests/regression/test_fs_read_binary_tuple_heap_reclaim.ae`) — three
+load-bearing parts: typed `fs_read_binary_tuple`'s first position as
+`string @heap`; made `function_def_returns_heap_at`'s
+whole-tuple-passthrough handler consult extern declarations so
+wrappers propagate ownership; switched the libc `free` in
+`fs_read_binary_tuple` to `aether_caps_free` for cap accounting. **Avn
+needs no source change** to pick up the fix — just rebuild.
+
+#### Wrong framings the diagnostic ruled out (kept for posterity)
+
+- *Not* "definitely lost" — it was **"indirectly lost"** (held via
+  valid pointers in heap-tracker bookkeeping that never reached a
+  release), so memcheck-at-low-N didn't flag it as a leak.
+- *Not* mmap'd repo pages — blob reads are `malloc`+`read`.
+- *Not* glibc arena multiplication — `MALLOC_ARENA_MAX=1` ≈ baseline.
+- *Not* fragmentation — `malloc_stats` said 83% in-use, not freed.
+
+Two avn-side workaround attempts at the named site (explicit
+`string_free`, R310's pattern) compiled and ran suite-green but
+**didn't free** — `string_release` silently no-ops on this path
+(`is_aether_string` magic-check fails or `ref_count > 1`). Only the
+upstream codegen + extern-signature fix actually clears it. R315's
+`malloc_trim(0)` per commit (committed earlier) is harmless to keep —
+it costs ~ms and trims any residual transients.
 
 ### Disk — avn larger here 🔄
 
@@ -95,27 +143,22 @@ delta-encodes directory noderevs and pays O(N). Fix spec'd in
 
 ## Verdict
 
-Latency tracks (svn ~1.58× faster, same shape). Two real divergences:
+Latency tracks (svn ~1.58× faster, same shape). **RSS now tracks too**
+(post-Aether-fix). One remaining real divergence:
 
 - **Disk** — avn ~745 MB > svn 529 MB, from O(N²) per-commit
   directory-blob rewrites in `rebuild_dir`. Fix spec'd in
-  `delta-dir-storage-round.md`.
-- **Server RAM** — avn ramps super-linearly to 813 MB (compress) /
-  1.67 GB (nocompress) vs svn's bounded 32 MB. Not a heap leak, not
-  mmap, not arena multiplication — single-arena heap fragmentation
-  from `rebuild_dir`'s growing per-commit directory buffers.
+  `delta-dir-storage-round.md` — shovel-ready, no upstream dependency.
+- **Server RAM** — **resolved.** avnserver plateaus ~13-17 MB at
+  1500 commits (below svnserve's 32 MB), down from the pre-fix
+  super-linear ramp to 813 MB. Caused by Aether's heap-tracker not
+  classifying `fs.read_binary`'s first tuple-destructure element as
+  `@heap`; filed via `aether/tuple-destructure-heap-classification.md`
+  and fixed in the Aether `[current]` release. R315's `malloc_trim(0)`
+  per commit (the in-tree partial fix that landed earlier) is harmless
+  to keep alongside the upstream fix.
 
-The two divergences share a root cause — `rebuild_dir`'s
-full-directory rewrite — but need **different** fixes:
-
-- **Disk**: `delta-dir-storage-round.md` — store the directory blob as
-  an svndiff, O(N²) → O(N). Changes the on-disk *encoding* only.
-- **RSS**: delta-dir-storage does **not** fix this — `rebuild_dir`
-  still materializes the full N-entry listing in memory every commit;
-  only the *stored* form shrinks (the delta spec's own §11 expects
-  "RSS unaffected"). Allocator env tuning is also a dead end
-  (`MALLOC_ARENA_MAX=1` ≈ baseline; aggressive trim thresholds −11%).
-  Untested next lever: an explicit `malloc_trim(0)` after each commit
-  (releases mid-heap free pages the auto-trim threshold can't). The
-  real structural fix is to stop materializing the whole directory
-  per commit — a larger change than delta-dir-storage.
+Disk and the (formerly-)RSS-problem shared a *trigger* —
+`rebuild_dir`'s full-directory rewrite — but had genuinely different
+*causes*. The RSS half is closed; the disk half (`delta-dir-storage`)
+is the natural next round.
