@@ -1133,9 +1133,9 @@ print_integrated_text_(out: string) {
     if n == 0 { return 0 }
     last = string.char_at(out, n - 1)
     if last == 10 {
-        io.stdout_write(out, n - 1)
+        io.stdout_write(string.substring(out, 0, n - 1))
     } else {
-        io.stdout_write(out, n)
+        io.stdout_write(out)
     }
     println("")
     return 0
@@ -1478,7 +1478,7 @@ cmd_cat(argv_start: int) {
     // as println minus the trailing newline; for binary bytes it's
     // correct. We don't append a newline — files already include their
     // own trailing newline when they want one.
-    io.stdout_write(data, string.length(data))
+    io.stdout_write(data)
     client.remote_free(data)
     return 0
 }

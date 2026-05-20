@@ -1647,7 +1647,7 @@ merge3_apply(wc_path: string,
 // --- stderr trace --------------------------------------------------------
 // Round 180: switched to std.io.stderr_write (Aether 0.110).
 merge_stderr_(s: string) {
-    io.stderr_write(s, string.length(s))
+    io.stderr_write(s)
     return
 }
 
@@ -3614,7 +3614,7 @@ wc_switch(wc_root: string,
 // --- stderr helper (lightly-typed println for our "C    foo" trace) ------
 // Round 180: switched to std.io.stderr_write (Aether 0.110).
 update_stderr_(s: string) {
-    io.stderr_write(s, string.length(s))
+    io.stderr_write(s)
     return
 }
 

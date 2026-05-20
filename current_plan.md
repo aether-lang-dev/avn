@@ -1,61 +1,109 @@
 # Current plan — avn perf / RSS work
 
-_Updated 2026-05-17._
+_Updated 2026-05-19 (post aetherc 0.174 bench re-run)._
 
 ## Headline
 
 The **heap-string leak is fixed.** It was the filed problem and the
-driver of the old 2.57 GB RSS ramp. Verified: massif heap is flat at
-~2 MB over 100 commits (was a 20 MB+ ramp); leak_probe memcheck shows
-8.4 MB → 94 KB lost over 25 commits.
+driver of the old 2.57 GB RSS ramp. Verified: massif heap sawtooths
+300 KB ↔ 1.6 MB over 60 commits (no monotonic climb); memcheck shows
+the residual definitely-lost leak is linear ~1.8 KB/commit.
 
-But the 5000-commit bench still shows RSS climbing to **~800 MB** — and
-that is **not** a heap leak (see below). It's a separate problem.
+But the 5000-commit bench still shows RSS climbing to **~813 MB
+(compress)** — and that is **not** a heap leak (see below). It's a
+separate problem.
 
-**avn-vs-svn re-run 2026-05-17** (`bench/AVN_VS_SVN.md` refreshed):
-avn 469 s / svn 254 s (latency ~1.8×, same shape); avn RSS
-5 MB → 804 MB ramp / svn 8.5 → 31 MB plateau; disk avn 855 MB > svn
-529 MB — avn now *larger*, from O(N²) full per-commit directory-blob
-rewrites (a workload-specific architectural cost, newly noted).
+**avn-vs-svn re-run 2026-05-19** (`bench/AVN_VS_SVN.md` refreshed,
+post aetherc 0.173→0.174 bump): avn compress 476 s / svn 301 s
+(latency ~1.58×, same shape); avn RSS 5 MB → 813 MB ramp / svn
+9 → 32 MB plateau; disk avn ~745 MB > svn 529 MB — from O(N²) full
+per-commit directory-blob rewrites. Every figure within noise of the
+prior run — the toolchain bump was perf-neutral.
 
-## Toolchain
+**NEW evidence — nocompress run.** This re-run also did a
+`--no-compress` 5000-commit run: RSS ramps to **1.67 GB**, ~2× the
+compress run (334 vs 162 KB/commit). The RSS ramp **scales with blob
+size, not commit count** — strong corroboration that it is glibc
+arena fragmentation, and it rules out mmap retention (massif shows
+blob reads go through `malloc`+`read`, not `mmap`). See the Open
+section below.
 
-aetherc **0.168** (`c75fa3a`) — all four bugs from
-`aether/new_string_len_something.md` fixed and verified (the four
-`aether/repro-*.ae` all pass). aeb at `de945a8`.
+## Toolchain (2026-05-19)
+
+aetherc **0.174.0** (was 0.173); aeb **`3dba6c8`**. The 0.174 bump
+made a **breaking, undocumented** change: `io.stderr_write` /
+`io.stdout_write` are now one-arg wrappers (`stderr_write(data)` —
+they compute `string.length` internally; the two-arg raw externs
+`io_stderr_write_raw(data, length)` are unchanged). 5 call sites in
+`client/module.ae`, `working_copy/module.ae`, `avn/main.ae` were
+updated. One site (`avn/main.ae:1136`) relied on the old length-arg
+to write the string *minus* its trailing newline — changed to slice
+first. No changelog entry for the break — worth flagging upstream.
+
+Earlier: all four bugs from `aether/new_string_len_something.md` fixed
+and verified (the four `aether/repro-*.ae` all pass).
+
+## Bulk-test status (2026-05-19) — 2 failures of ~46 targets
+
+Full `aeb` suite from the repo root: ~340 driver+unit assertions green.
+Two failures:
+- `avn:branch_create` 11/12 — the known pre-existing residual (see
+  the dedicated section below).
+- `client` 0/1 — **new toolchain regression**: `client/test_client.ae`
+  lives inside `client/` and does `import client` (its own enclosing
+  module); under aetherc 0.173 that self-directory import no longer
+  surfaces `client/module.ae`'s functions — every `client.remote_*`
+  call is `E0301 Undefined function`, so `test_client` won't link.
+  Narrow — does not affect the `avn` binary (which imports `client`
+  from a sibling dir and builds fine) or any other test target.
+  Not yet filed.
 
 ## What's fixed and verified
 
 - **4 Aether bugs** (`new_string_len_something.md` §1–§4): heap-source
   sweep (`string_substring_n`, `string_from_*`), two-closure heap
   tracker, closure-captured libc-name, nested-decl-in-closure typecheck.
-- **Heap leak**: massif flat ~2 MB / 100 commits; memcheck 94 KB lost /
-  25 commits (~3.8 KB/commit, diffuse small allocations — no systemic
-  leak left).
-- **5000-commit bench**: 463 s, 10.8 commits/s, per-commit latency flat
-  ~100 ms. Builds clean against 0.168.
+- **Heap leak**: massif sawtooths 300 KB ↔ 1.6 MB / 60 commits (no
+  monotonic climb); memcheck definitely-lost is linear ~1.8 KB/commit.
+- **5000-commit bench**: 476 s, 10.5 commits/s, per-commit latency flat
+  ~95 ms. Builds clean against 0.174.
 - **aeb toolchain-aware caching** (`13e562b`) — link cache + regen pass
   both rebuild correctly on a toolchain change. Verified.
 
-## Open — RSS still ramps to ~800 MB, but it is NOT a heap leak
+## Open — RSS ramps super-linearly to ~813 MB — heap fragmentation
 
-5000-commit bench RSS: 5 MB → 804 MB, a steady ramp (~160 KB/commit),
-no plateau. svn plateaus at 31 MB. (Was 2.57 GB / ~537 KB/commit
-before the heap-leak fixes — 3.2× better, but still a ramp.)
+5000-commit bench RSS: 5 MB → 813 MB (compress); nocompress → 1.67 GB.
+svn plateaus at 32 MB. The ramp is **super-linear / O(N²)-ish**, not
+linear — by-time samples: 10%→24, 30%→106, 50%→237, 70%→461,
+90%→666 MB; increments keep growing. (A prior "~162 KB/commit" figure
+was total÷N, a misleading average.)
 
-Evidence it is not a heap leak:
-- massif: avnserver's live heap is flat at ~2 MB over 100 commits.
-- memcheck: only ~3.8 KB/commit definitely-lost; "still reachable"
-  ~174 KB total at 25 commits (not ramping).
-- rep-cache.db / merges.db total ~3.9 MB — not the source.
+Cause (probe + massif/memcheck, 2026-05-19):
+- **Not a heap leak.** massif: live heap sawtooths 300 KB ↔ 1.6 MB
+  over 60 commits, no climb. memcheck definitely-lost linear
+  ~1.8 KB/commit → ~25 MB at 5000 — an order of magnitude short.
+- **Not mmap retention.** massif: blob reads are `malloc`+`read`
+  (`fs_read_binary_tuple → string_new_with_length`), not `mmap`.
+- **Not arena multiplication.** RSS probe (`bench/probe-*_rss.csv`,
+  2000-commit runs): `MALLOC_ARENA_MAX=1` 155 MB ≈ baseline 154 MB.
+  No env-var fix. Aggressive trim thresholds: −11% only.
+- **It is single-arena heap fragmentation from growing transients.**
+  Every commit `rebuild_dir` materializes the full directory listing
+  — a buffer bigger than last commit's; each freed buffer leaves a
+  mid-heap hole one notch too small for the next → holes sum to
+  O(N²). nocompress 2× fits: bigger blob buffers → bigger holes.
 
-So the 868 MB is process RSS bloat from **mmap and/or glibc malloc
-arena retention** — avnserver churns ~100 KB blobs every commit across
-a thread pool; freed memory is not returned to the OS, and/or repo
-files are mmap'd and stay resident. This is a distinct investigation:
-allocator/mmap tuning, not a leak hunt. Candidate angles:
-`malloc_trim` / `MALLOC_ARENA_MAX` / `mallopt`, checking whether file
-reads go through `mmap` without `munmap`, sqlite mmap settings.
+Next levers (in order of cost/risk):
+1. **Explicit `malloc_trim(0)` after each commit** — untested;
+   releases mid-heap free pages the auto-trim threshold can't reach.
+   ~2-line change (extern + call in the commit handler). Cheap probe.
+2. **Structural** — stop materializing the whole directory per commit.
+   Larger than delta-dir-storage (which keeps the materialization).
+
+The memcheck definitely-lost, though not the RSS driver, is
+*concentrated* (not "diffuse"): dominant chain `repo_secondary_hashes_joined
+→ rep_write_blob → rebuild_dir`, plus `string_concat`/`string_substring`/
+`sha_hex` in the same path — a targeted ~25 MB fix.
 
 ## Open — disk O(N²): delta-encoded directory storage (SPEC'D, next round)
 

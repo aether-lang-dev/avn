@@ -1,0 +1,10 @@
+starting server (tool=massif): valgrind --tool=massif --massif-out-file=/home/paul/scm/AetherThings/avn/bench/leak.massif --detailed-freq=1 --max-snapshots=200 --time-unit=ms /home/paul/scm/AetherThings/avn/target/avnserver/bin/avnserver leak /home/paul/leak_probe_repo 9993
+server up after 2s
+  commit 10/60  (2s)
+  commit 20/60  (4s)
+  commit 30/60  (6s)
+  commit 40/60  (8s)
+  commit 50/60  (9s)
+  commit 60/60  (11s)
+stopping server (valgrind writes its report on exit)
+massif report: /home/paul/scm/AetherThings/avn/bench/leak.massif  — run: ms_print /home/paul/scm/AetherThings/avn/bench/leak.massif

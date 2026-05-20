@@ -1942,7 +1942,7 @@ rev_prefix(base: string, repo: string, rev: int) -> string {
 
 // stderr writer for diagnostics.
 verify_stderr_(s: string) -> int {
-    return io.stderr_write(s, string.length(s))
+    return io.stderr_write(s)
 }
 
 // Counter is a 2-element std.intarr (slot 0 = files, slot 1 =
