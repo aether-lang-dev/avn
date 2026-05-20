@@ -1,0 +1,29 @@
+import build
+import aether
+import aether (source, output, regen, regen_with, link_flag)
+
+main() {
+    b = build.start()
+    aether.program_test(b) {
+        source("test_text_merge.ae")
+        output("test_text_merge")
+        link_flag("-laether_sqlite")
+        link_flag("-lsqlite3")
+        link_flag("-lz")
+        link_flag("-lssl")
+        link_flag("-lcrypto")
+        // Module under test. text_merge spawns /usr/bin/diff3 so the
+        // "os" cap is non-negotiable; "fs" comes along because util's
+        // io_write_atomic / io_unlink are how the tmp files land.
+        //
+        // repos/ has to come along too because repo_storage's
+        // merge_ledger code calls `repos_rev_blob_sha` /
+        // `repos_head_rev` / `repos_inherit_rev_field` via the
+        // `extern` decls at the top of repo_storage/module.ae.
+        // Without it the test binary fails to link (we're not
+        // calling those symbols ourselves, but the lib emit of
+        // repo_storage still references them).
+        regen_with("../repo_storage/module.ae", "fs,os")
+        regen_with("../repos/module.ae", "fs,net,os")
+    }
+}
