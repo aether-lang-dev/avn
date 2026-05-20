@@ -31,7 +31,15 @@ import ffi.openssl
 extern aether_args_count() -> int
 extern aether_args_get(index: int) -> string
 extern system(cmd: string) -> int
+
+// std.fs C externs that aren't surfaced via `fs.` namespace (they
+// have no Aether-side wrapper). Declared locally so we can call
+// them unqualified.
+extern file_exists(path: string) -> int
 extern dir_exists(path: string) -> int
+extern dir_list_count(list: ptr) -> int
+extern dir_list_get(list: ptr, index: int) -> string
+extern dir_list_free(list: ptr)
 
 // ---- URL helpers ---------------------------------------------
 //
@@ -136,6 +144,20 @@ meta_set_(db: ptr, key: string, value: string) -> string {
     sqlite.finalize(stmt)
     if rc != SQLITE_DONE { return "meta_set step failed" }
     return ""
+}
+
+meta_get_(db: ptr, key: string) -> string {
+    stmt, perr = sqlite.prepare(db,
+        "SELECT value FROM meta WHERE key = ?")
+    if string.length(perr) > 0 { return "" }
+    sqlite.bind_text(stmt, 1, key)
+    rc, _ = sqlite.step(stmt, db)
+    out = ""
+    if rc == SQLITE_ROW {
+        out = string.copy(sqlite.column_text(stmt, 0))
+    }
+    sqlite.finalize(stmt)
+    return out
 }
 
 files_insert_(db: ptr, path: string, sha: string, local_hash: string,
@@ -384,9 +406,208 @@ cmd_init_() -> int {
     return 0
 }
 
+// Walk local FS rooted at `sync_dir`, return a newline-joined
+// list of paths (relative to sync_dir, no leading slash). Skips
+// `.avnsync/` entirely. Used by status / push to enumerate the
+// candidate set. Recursive via the loop-and-stack pattern (Aether
+// recursion + DirList lifetime is awkward without TLS).
+walk_local_(sync_dir: string) -> string {
+    // BFS-style; build a newline-joined string of dir-prefixes
+    // to visit, pop the first, append discovered dirs to the
+    // back, accumulate files.
+    pending = ""    // newline-joined dir prefixes to visit
+    pending = string.concat(pending, "")
+    pending = string.concat(pending, "\n")
+    out = ""
+    while string.length(pending) > 0 {
+        nl = string.index_of(pending, "\n")
+        if nl < 0 { return out }
+        prefix = string.substring(pending, 0, nl)
+        rest = string.substring(pending, nl + 1, string.length(pending))
+        pending = string.copy(rest)
+
+        full = sync_dir
+        if string.length(prefix) > 0 {
+            full = string.concat(sync_dir, "/")
+            full = string.concat(full, prefix)
+        }
+        list, derr = fs.list_dir(full)
+        if string.length(derr) > 0 { continue }
+        cnt = dir_list_count(list)
+        j = 0
+        while j < cnt {
+            ename = string.copy(dir_list_get(list, j))
+            // Skip the .avnsync state subdir.
+            if string.equals(ename, ".avnsync") == 1 {
+                j = j + 1
+                continue
+            }
+            rel = ename
+            if string.length(prefix) > 0 {
+                joined = string.concat(prefix, "/")
+                joined = string.concat(joined, ename)
+                rel = string.copy(joined)
+            }
+            disk = string.concat(sync_dir, "/")
+            disk = string.concat(disk, rel)
+            if dir_exists(disk) == 1 {
+                // Enqueue dir for further walking.
+                pending = string.concat(pending, rel)
+                pending = string.concat(pending, "\n")
+            }
+            if dir_exists(disk) == 0 {
+                out = string.concat(out, rel)
+                out = string.concat(out, "\n")
+            }
+            j = j + 1
+        }
+        dir_list_free(list)
+    }
+    return out
+}
+
+// Is `path` a substring-line in `joined` (newline-separated)?
+joined_contains_(joined: string, path: string) -> int {
+    n = string.length(joined)
+    if n == 0 { return 0 }
+    plen = string.length(path)
+    pos = 0
+    while pos < n {
+        // Find next newline.
+        nl = string.index_of_from(joined, "\n", pos)
+        end = nl
+        if end < 0 { end = n }
+        if end - pos == plen {
+            cand = string.substring(joined, pos, end)
+            if string.equals(cand, path) == 1 { return 1 }
+        }
+        if nl < 0 { return 0 }
+        pos = nl + 1
+    }
+    return 0
+}
+
 cmd_status_() -> int {
-    println("avnsync status: not yet implemented (TODO step 3)")
-    return 1
+    n = aether_args_count()
+    if n < 3 {
+        println("avnsync status: missing <sync-dir>")
+        println("  usage: avnsync status <sync-dir>")
+        return 1
+    }
+    sync_dir = aether_args_get(2)
+
+    db_path = state_db_path_(sync_dir)
+    if file_exists(db_path) == 0 {
+        println("avnsync status: ${db_path} not found — not a sync dir?")
+        return 1
+    }
+    db, oerr = sqlite.open(db_path)
+    if string.length(oerr) > 0 {
+        println("avnsync status: sqlite open failed: ${oerr}")
+        return 1
+    }
+
+    repo = meta_get_(db, "repo")
+    branch = meta_get_(db, "branch")
+    parent_rev = meta_get_(db, "parent_rev")
+    parent_sha = meta_get_(db, "parent_sha")
+    println("avnsync status: ${sync_dir}")
+    println("  paired with: ${repo} branch=${branch} parent_rev=${parent_rev}")
+    println("  parent_sha:  ${parent_sha}")
+
+    // Track which file-paths we've seen via the state DB so the
+    // local-walk pass can identify untracked extras.
+    tracked = ""
+
+    // Walk tracked entries.
+    stmt, perr = sqlite.prepare(db,
+        "SELECT path, sha, local_hash, is_dir FROM files ORDER BY path")
+    if string.length(perr) > 0 {
+        sqlite.close(db)
+        println("avnsync status: sqlite prepare failed: ${perr}")
+        return 1
+    }
+    clean_n = 0
+    modified_n = 0
+    deleted_n = 0
+    rc, _ = sqlite.step(stmt, db)
+    while rc == SQLITE_ROW {
+        path        = string.copy(sqlite.column_text(stmt, 0))
+        local_hash  = string.copy(sqlite.column_text(stmt, 2))
+        is_dir      = sqlite.column_int(stmt, 3)
+
+        // Note tracked path so the local-walk pass skips it.
+        tracked = string.concat(tracked, path)
+        tracked = string.concat(tracked, "\n")
+
+        disk = string.concat(sync_dir, "/")
+        disk = string.concat(disk, path)
+
+        if is_dir == 1 {
+            // Tracked dir — only check it still exists.
+            if dir_exists(disk) == 0 {
+                println("  D ${path}/")
+                deleted_n = deleted_n + 1
+            }
+            if dir_exists(disk) == 1 {
+                clean_n = clean_n + 1
+            }
+        }
+        if is_dir == 0 {
+            // Tracked file — must exist + hash must match.
+            if file_exists(disk) == 0 {
+                println("  D ${path}")
+                deleted_n = deleted_n + 1
+            }
+            if file_exists(disk) == 1 {
+                content, clen, rerr = fs.read_binary(disk)
+                if string.length(rerr) > 0 {
+                    println("  ? ${path} — read failed: ${rerr}")
+                }
+                if string.length(rerr) == 0 {
+                    cur_hash = sha1_hex_(content, clen)
+                    if string.equals(cur_hash, local_hash) == 1 {
+                        clean_n = clean_n + 1
+                    }
+                    if string.equals(cur_hash, local_hash) == 0 {
+                        println("  M ${path}")
+                        modified_n = modified_n + 1
+                    }
+                }
+            }
+        }
+        rc, _ = sqlite.step(stmt, db)
+    }
+    sqlite.finalize(stmt)
+
+    // Local walk — anything not in `tracked` is new.
+    local_paths = walk_local_(sync_dir)
+    new_n = 0
+    pos = 0
+    total_local = string.length(local_paths)
+    while pos < total_local {
+        nl = string.index_of_from(local_paths, "\n", pos)
+        end = nl
+        if end < 0 { end = total_local }
+        if end > pos {
+            cand = string.substring(local_paths, pos, end)
+            if joined_contains_(tracked, cand) == 0 {
+                println("  ? ${cand}")
+                new_n = new_n + 1
+            }
+        }
+        if nl < 0 { pos = total_local }
+        if nl >= 0 { pos = nl + 1 }
+    }
+
+    sqlite.close(db)
+
+    println("")
+    println("  ${clean_n} clean · ${modified_n} modified (M) · ${deleted_n} deleted (D) · ${new_n} untracked (?)")
+    if modified_n + deleted_n + new_n == 0 {
+        println("  nothing to push.")
+    }
+    return 0
 }
 
 cmd_pull_() -> int {
