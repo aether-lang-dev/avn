@@ -9,40 +9,379 @@
 //                           — checkout HEAD of <url>'s branch
 //                             into <local-dir>, create state DB
 //                             at <local-dir>/.avnsync/state.db.
-//   avnsync status         — local-only check; report drift
-//                             (clean / locally-modified /
-//                             locally-deleted / new / unknown
-//                             server change).
+//   avnsync status         — local-only check; report drift.
 //   avnsync pull           — fetch server-side changes since
-//                             last sync, write locally for any
-//                             file marked "clean."
-//   avnsync push           — upload locally-modified files via
-//                             POST /commit with --parent-sha.
+//                             last sync.
+//   avnsync push           — upload locally-modified files.
 //   avnsync sync           — pull then push.
-//   avnsync watch          — daemon mode. Deferred to v2;
-//                             prints a "not yet" stub for now.
+//   avnsync watch          — daemon mode (v2 — needs std.fs.watch).
 //   avnsync help           — usage.
 //
-// This file is intentionally a skeleton — every subcommand is
-// stubbed. The dispatch shape lands first so the binary builds
-// and tests can be wired against it; subcommand bodies fill in
-// across subsequent baby commits.
-//
 // See TODO.md "AvnSync v1 — filesystem-sync client" for the
-// full design + step-by-step plan.
+// design pass + step-by-step plan.
 
-import std.os
 import std.string
+import std.fs
+import std.os
+import std.os (os_getenv)
+import contrib.sqlite
+import client
+import ffi.openssl
 
 extern aether_args_count() -> int
 extern aether_args_get(index: int) -> string
+extern system(cmd: string) -> int
+extern dir_exists(path: string) -> int
 
-// ---- subcommand stubs ----------------------------------------
+// ---- URL helpers ---------------------------------------------
+//
+// Copy of avn/main.ae's URL helpers — avnsync is a sibling
+// binary and can't `import avn`. When `util/` grows a URL
+// section (worth it once a 3rd consumer appears), DRY both.
+
+strip_rev_suffix_(url: string) -> string {
+    n = string.length(url)
+    i = n - 1
+    while i >= 0 {
+        c = string.char_at(url, i)
+        if c == 64 {   // '@'
+            return string.substring(url, 0, i)
+        }
+        if c == 47 { return url }   // '/' before '@' → no peg
+        i = i - 1
+    }
+    return url
+}
+
+third_slash_(url: string) -> int {
+    n = string.length(url)
+    seen = 0
+    i = 0
+    while i < n {
+        if string.char_at(url, i) == 47 {
+            seen = seen + 1
+            if seen == 3 { return i }
+        }
+        i = i + 1
+    }
+    return 0 - 1
+}
+
+base_url_deep_(url: string) -> string {
+    u = strip_rev_suffix_(url)
+    ts = third_slash_(u)
+    if ts < 0 { return u }
+    return string.substring(u, 0, ts)
+}
+
+repo_name_deep_(url: string) -> string {
+    u = strip_rev_suffix_(url)
+    ts = third_slash_(u)
+    if ts < 0 { return "" }
+    rest = string.substring(u, ts + 1, string.length(u))
+    m = string.length(rest)
+    i = 0
+    while i < m {
+        if string.char_at(rest, i) == 47 {
+            return string.substring(rest, 0, i)
+        }
+        i = i + 1
+    }
+    return rest
+}
+
+// ---- state DB --------------------------------------------------
+//
+// <sync_dir>/.avnsync/state.db schema:
+//
+//   meta(key TEXT PRIMARY KEY, value TEXT)
+//     keys: schema_version, url, repo, branch, parent_sha
+//
+//   files(path TEXT PRIMARY KEY, sha TEXT, local_hash TEXT,
+//         is_dir INT, sync_status TEXT, modified INT)
+//     sync_status: 'clean' | 'locally_modified' | 'locally_deleted'
+//                  | 'new_local' | 'conflict'
+//
+// No migration framework yet — v1 version-locks (schema_version='1').
+// Migration arrives in v2 when the daemon adds new state.
+
+const SCHEMA_VERSION = "1"
+
+// sqlite return codes (mirrored from contrib/sqlite/module.ae —
+// constants aren't surfaced via `import contrib.sqlite` today).
+const SQLITE_ROW  = 100
+const SQLITE_DONE = 101
+
+state_db_path_(sync_dir: string) -> string {
+    return string.concat(sync_dir, "/.avnsync/state.db")
+}
+
+install_schema_(db: ptr) -> string {
+    err = sqlite.exec(db,
+        "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+    if string.length(err) > 0 { return err }
+    err = sqlite.exec(db,
+        "CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, sha TEXT, local_hash TEXT, is_dir INT, sync_status TEXT, modified INT)")
+    if string.length(err) > 0 { return err }
+    return ""
+}
+
+meta_set_(db: ptr, key: string, value: string) -> string {
+    stmt, perr = sqlite.prepare(db,
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)")
+    if string.length(perr) > 0 { return perr }
+    sqlite.bind_text(stmt, 1, key)
+    sqlite.bind_text(stmt, 2, value)
+    rc, _ = sqlite.step(stmt, db)
+    sqlite.finalize(stmt)
+    if rc != SQLITE_DONE { return "meta_set step failed" }
+    return ""
+}
+
+files_insert_(db: ptr, path: string, sha: string, local_hash: string,
+              is_dir: int, status: string) -> string {
+    stmt, perr = sqlite.prepare(db,
+        "INSERT OR REPLACE INTO files (path, sha, local_hash, is_dir, sync_status, modified) VALUES (?, ?, ?, ?, ?, 0)")
+    if string.length(perr) > 0 { return perr }
+    sqlite.bind_text(stmt, 1, path)
+    sqlite.bind_text(stmt, 2, sha)
+    sqlite.bind_text(stmt, 3, local_hash)
+    sqlite.bind_int (stmt, 4, is_dir)
+    sqlite.bind_text(stmt, 5, status)
+    rc, _ = sqlite.step(stmt, db)
+    sqlite.finalize(stmt)
+    if rc != SQLITE_DONE { return "files_insert step failed" }
+    return ""
+}
+
+// SHA-1 hex of bytes — matches avn's primary-hash default for
+// content addressing. Same algo on both sides means no per-file
+// re-hash on first push (compare local_hash with server's sha).
+sha1_hex_(data: string, length: int) -> string {
+    return openssl.crypto_hash_hex("sha1", data, length)
+}
+
+// ---- recursive checkout --------------------------------------
+//
+// Walk the remote tree at `rev` rooted at `prefix`, fetching
+// every file via remote_cat into <sync_dir>/<prefix>/<name>,
+// inserting every entry into `files`. Returns "" on success or
+// an error string.
+checkout_recurse_(base: string, repo: string, rev: int,
+                  prefix: string, sync_dir: string, db: ptr) -> string {
+    L = client.remote_list(base, repo, rev, prefix)
+    if L == null {
+        return string.concat("remote_list failed for ", prefix)
+    }
+    n = client.remote_list_count(L)
+    i = 0
+    while i < n {
+        // Snapshot name/kind via string.copy before any other
+        // client.* call — accessors share thread-local buffers
+        // (per filter_dir's note in repo_storage/module.ae).
+        ename = string.copy(client.remote_list_name(L, i))
+        ekind = string.copy(client.remote_list_kind(L, i))
+
+        // Build the in-repo path. Use a fresh `joined` + final
+        // string.copy rather than reassigning a `rel_path = ename`
+        // local — Aether's heap-tracker aliases ename's buffer
+        // through the subsequent string.concat reassignments,
+        // leaving ename pointing at concat'd bytes by the time
+        // we get to remote_cat. (Verified end-to-end smoke with
+        // intermediate prints; without the fresh copy, the second
+        // entry of any recursed listing reads as garbage. Heap-
+        // tracker shape worth filing upstream if it recurs.)
+        rel_path = ""
+        if string.length(prefix) == 0 {
+            rel_path = string.copy(ename)
+        }
+        if string.length(prefix) > 0 {
+            joined = string.concat(prefix, "/")
+            joined = string.concat(joined, ename)
+            rel_path = string.copy(joined)
+        }
+        disk_path = string.concat(sync_dir, "/")
+        disk_path = string.concat(disk_path, rel_path)
+
+        is_dir_int = 0
+        if string.equals(ekind, "dir") == 1 { is_dir_int = 1 }
+
+        if is_dir_int == 1 {
+            // mkdir + insert + recurse.
+            merr = fs.mkdir_p(disk_path)
+            if string.length(merr) > 0 {
+                client.remote_list_free(L)
+                return string.concat("mkdir_p failed: ", merr)
+            }
+            ie = files_insert_(db, rel_path, "", "", 1, "clean")
+            if string.length(ie) > 0 {
+                client.remote_list_free(L)
+                return ie
+            }
+            sub_err = checkout_recurse_(base, repo, rev, rel_path, sync_dir, db)
+            if string.length(sub_err) > 0 {
+                client.remote_list_free(L)
+                return sub_err
+            }
+        }
+        if is_dir_int == 0 {
+            // File: fetch content, write, hash, insert.
+            body = client.remote_cat(base, repo, rev, rel_path)
+            blen = string.length(body)
+            // Empty file body is legitimate; only "" on miss is an
+            // error, which we treat as "" body for v1 (avn's wire
+            // semantics make these indistinguishable).
+            werr = fs.write_binary(disk_path, body, blen)
+            if string.length(werr) > 0 {
+                client.remote_list_free(L)
+                return string.concat("write_binary failed: ", werr)
+            }
+            hash = sha1_hex_(body, blen)
+            ie = files_insert_(db, rel_path, hash, hash, 0, "clean")
+            if string.length(ie) > 0 {
+                client.remote_list_free(L)
+                return ie
+            }
+            client.remote_free(body)
+        }
+
+        i = i + 1
+    }
+    client.remote_list_free(L)
+    return ""
+}
+
+// ---- subcommand bodies ---------------------------------------
 
 cmd_init_() -> int {
-    println("avnsync init: not yet implemented (TODO step 2)")
-    println("  expected: avnsync init <url> --branch <name> <local-dir>")
-    return 1
+    // argv shape: avnsync init <url> --branch <name> <local-dir>
+    n = aether_args_count()
+    if n < 5 {
+        println("avnsync init: missing arguments")
+        println("  usage: avnsync init <url> --branch <name> <local-dir>")
+        return 1
+    }
+    url = aether_args_get(2)
+    branch = ""
+    local_dir = ""
+    // Parse --branch flag and the positional local-dir.
+    i = 3
+    while i < n {
+        a = aether_args_get(i)
+        if string.equals(a, "--branch") == 1 {
+            if i + 1 >= n {
+                println("avnsync init: --branch needs a value")
+                return 1
+            }
+            branch = aether_args_get(i + 1)
+            i = i + 2
+        }
+        if string.equals(a, "--branch") == 0 {
+            local_dir = a
+            i = i + 1
+        }
+    }
+    if string.length(branch) == 0 {
+        println("avnsync init: --branch <name> is required (v1)")
+        return 1
+    }
+    if string.length(local_dir) == 0 {
+        println("avnsync init: missing <local-dir>")
+        return 1
+    }
+
+    base = base_url_deep_(url)
+    repo = repo_name_deep_(url)
+    if string.length(base) == 0 {
+        println("avnsync init: could not parse base URL from ${url}")
+        return 1
+    }
+    if string.length(repo) == 0 {
+        println("avnsync init: could not parse repo name from ${url}")
+        return 1
+    }
+
+    // Refuse to overwrite an existing non-empty dir (init is
+    // create-and-populate, not adopt-existing). v1 keeps this
+    // conservative; v2 can add `avnsync adopt <dir>` for the
+    // "I have local files, pair me with a repo" workflow.
+    if dir_exists(local_dir) == 1 {
+        println("avnsync init: ${local_dir} already exists — refusing to overwrite")
+        println("  remove it first, or pick a fresh path.")
+        return 1
+    }
+
+    println("avnsync init: pairing ${local_dir} with ${base}/${repo} branch=${branch}")
+
+    // Make the sync dir + .avnsync/.
+    merr = fs.mkdir_p(local_dir)
+    if string.length(merr) > 0 {
+        println("avnsync init: mkdir failed: ${merr}")
+        return 1
+    }
+    merr = fs.mkdir_p(string.concat(local_dir, "/.avnsync"))
+    if string.length(merr) > 0 {
+        println("avnsync init: .avnsync mkdir failed: ${merr}")
+        return 1
+    }
+
+    // Get server HEAD rev + sha (parent_sha).
+    head_rev = client.remote_head_rev(base, repo)
+    if head_rev < 0 {
+        println("avnsync init: could not contact server at ${base}/${repo}")
+        return 1
+    }
+    I = client.remote_info_rev(base, repo, head_rev)
+    if I == null {
+        println("avnsync init: could not fetch rev info for r${head_rev}")
+        return 1
+    }
+    parent_sha = client.remote_info_root(I)
+    parent_sha_copy = string.copy(parent_sha)
+    client.remote_info_free(I)
+
+    // Open + install schema.
+    db_path = state_db_path_(local_dir)
+    db, oerr = sqlite.open(db_path)
+    if string.length(oerr) > 0 {
+        println("avnsync init: sqlite open failed: ${oerr}")
+        return 1
+    }
+    serr = install_schema_(db)
+    if string.length(serr) > 0 {
+        sqlite.close(db)
+        println("avnsync init: schema install failed: ${serr}")
+        return 1
+    }
+
+    // Recursive checkout.
+    cerr = checkout_recurse_(base, repo, head_rev, "", local_dir, db)
+    if string.length(cerr) > 0 {
+        sqlite.close(db)
+        println("avnsync init: checkout failed: ${cerr}")
+        return 1
+    }
+
+    // Persist meta.
+    me = meta_set_(db, "schema_version", SCHEMA_VERSION)
+    if string.length(me) > 0 { sqlite.close(db); println("meta error: ${me}"); return 1 }
+    me = meta_set_(db, "url", url)
+    if string.length(me) > 0 { sqlite.close(db); println("meta error: ${me}"); return 1 }
+    me = meta_set_(db, "base", base)
+    if string.length(me) > 0 { sqlite.close(db); println("meta error: ${me}"); return 1 }
+    me = meta_set_(db, "repo", repo)
+    if string.length(me) > 0 { sqlite.close(db); println("meta error: ${me}"); return 1 }
+    me = meta_set_(db, "branch", branch)
+    if string.length(me) > 0 { sqlite.close(db); println("meta error: ${me}"); return 1 }
+    me = meta_set_(db, "parent_sha", parent_sha_copy)
+    if string.length(me) > 0 { sqlite.close(db); println("meta error: ${me}"); return 1 }
+    me = meta_set_(db, "parent_rev", string.from_int(head_rev))
+    if string.length(me) > 0 { sqlite.close(db); println("meta error: ${me}"); return 1 }
+
+    sqlite.close(db)
+
+    println("avnsync init: ok. paired with rev ${head_rev} (sha ${parent_sha_copy}).")
+    return 0
 }
 
 cmd_status_() -> int {
