@@ -266,6 +266,30 @@ Pre-existing (reproduces with the strbuilder refactor stashed). 1 of
 346. Finishing needs a harness that whole-programs the avn module
 graph so the instrumented `filter_dir` actually runs.
 
+**2026-05-20 session update.** Tried again with aetherc 0.174+'s new
+`--diagnose=ownership` plus probes via `io.stderr_write`. The
+diagnostic ran cleanly and classified `filter_dir`, `dir_entry_sha`,
+`dir_entry_name`, `dir_entry_line` all as HEAP correctly — they're
+not the bug. The interesting NOT-HEAP returns are `dir_iter_sha` /
+`dir_iter_name` (they hand back `it.last_sha` borrowed pointers),
+but `filter_dir` doesn't use them. So the AST classification is
+clean; the bug lives below the diagnostic layer.
+
+Probes inside `branch_create` and `filter_dir` using `io.stderr_write`
+(direct fd-2 write, the canonical "always works" path) produced
+**zero output** when invoked server-side. `nm` shows three
+symbols per public function in the avnserver binary —
+`filter_dir` / `aether_filter_dir` / `repo_storage_filter_dir` —
+the first two being alias stubs that don't execute the real body's
+side effects. Same wall the prior investigation hit. Filed
+upstream as
+`~/scm/AetherThings/aether/emit-lib-alias-stubs-swallow-side-effects.md`
+— that's the meta-blocker on debugging this residual at all.
+
+Once the alias-stub filing resolves, branch_create becomes
+properly investigable. Until then it stays at "1 of 346" with the
+filed meta-blocker as the unblock path.
+
 ## Artifacts
 
 - `bench/bench_avn.py`, `bench/bench_svn.py`, `bench/leak_probe.py`,
