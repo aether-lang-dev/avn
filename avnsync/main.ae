@@ -1104,8 +1104,19 @@ delete_pushed_(db: ptr, paths: string) -> int {
 }
 
 cmd_sync_() -> int {
-    println("avnsync sync: not yet implemented (TODO step 6 — pull then push)")
-    return 1
+    // pull then push. Stops short if pull surfaces conflicts —
+    // pushing on top of unresolved conflicts would forward the
+    // local state across them, which is exactly what we don't
+    // want. v1: any non-zero pull → no push, exit non-zero.
+    // v1.x with MB-I server-side auto-merge will eliminate the
+    // "stop on conflict" gate because most conflicts will auto-
+    // resolve at push time instead.
+    pull_rc = cmd_pull_()
+    if pull_rc != 0 {
+        println("avnsync sync: pull failed (rc=${pull_rc}) — skipping push.")
+        return pull_rc
+    }
+    return cmd_push_()
 }
 
 cmd_watch_() -> int {
