@@ -26,6 +26,7 @@ import std.cryptography
 import std.intarr
 import std.list
 import std.io
+import std.lzf
 import ffi.openssl
 // std.http.client imported selectively —  would
 // collide with our own module name as seen from consumers.
@@ -1042,6 +1043,48 @@ remote_hash_algo(base_url: string, repo_name: string) -> string {
 // on the client. The C side now just stashes the packed string as
 // its opaque handle.
 
+
+// ---- lzf transport-compression wrapper -----------------------------------
+//
+// gh-issue #2 step 1 — thin wrapper around std.lzf.compress for the
+// commit-upload wire path (and any other request body we want to
+// transport-compress in step 7+). Three reasons it's a wrapper, not
+// a direct std.lzf.compress call at the use site:
+//
+// 1. **Closure-extern-ordering gotcha** (LLM.md lines 230–253).
+//    Inside a closure body that also declares its own `extern
+//    list_new` / similar, aetherc can emit conflicting prototypes
+//    against std.lzf's own externs. Calling lzf_compress_ from
+//    inside the closure routes through Aether-only code; the
+//    actual std.lzf.compress call happens at module scope.
+//
+// 2. **Stable wire-side return shape**. We pin the `(bytes, length,
+//    err)` triple here so step-2 / step-3 wire-encoding can rely
+//    on it without each caller re-deriving the std.lzf API.
+//
+// 3. **Size-budget guard**. lzf occasionally inflates highly-random
+//    payloads (its bounded worst case is ~1% expansion for already-
+//    incompressible data). For commit-upload, we'd rather skip lzf
+//    than negative-bytes a small payload — caller can check
+//    compressed_len < raw_len before setting the Content-Encoding
+//    header. The wrapper returns whatever std.lzf produces; the
+//    "should I send it?" policy lives at the call site.
+//
+// Returns: (compressed_bytes, compressed_length, err_string). On
+// success err is empty. On any failure (length<0, lzf engine
+// rejected) err carries the lzf error and the other tuple slots
+// are empty/zero. Mirrors std.lzf.compress's contract verbatim.
+lzf_compress_(data: string, length: int) -> {
+    return lzf.compress(data, length)
+}
+
+// Symmetric — used by future server-side decompression (step 3).
+// `output_length` is the pre-compression length carried in the
+// wire envelope (X-Avn-Raw-Length header or 4-byte length prefix
+// per gh-issue #2's wire spec).
+lzf_decompress_(data: string, length: int, output_length: int) -> {
+    return lzf.decompress(data, length, output_length)
+}
 
 // ---- internal helpers ----------------------------------------------------
 
