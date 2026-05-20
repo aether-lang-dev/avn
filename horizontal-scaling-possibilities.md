@@ -1,0 +1,235 @@
+# Horizontal scaling possibilities for avn — design notes
+
+_Status: exploratory. 2026-05-20. Pair-read with `git_storage.md`
+(storage sharding) and `sidecar-possibilities.md` (auxiliary
+services). This doc is about scaling **request-serving and the
+write path** across machines, not just storage._
+
+## The Perforce → Piper analog
+
+Google ran on Perforce for years — one monolithic vertically-scaled
+server. The flip to **Piper** (their in-house source-control system)
+in the late 2000s was driven by Perforce's vertical-scale ceiling:
+even on the biggest server they could buy, the single Perforce
+process couldn't keep up with the commit rate of 25k+ engineers and
+multi-GB-per-day write traffic.
+
+Piper's answer was **horizontal** — many small servers, sharded
+storage, a consistent-but-distributed control plane. The model
+relevant to us:
+
+- **Write throughput** — many simultaneous commits across the
+  monorepo, no single bottleneck. Pre-Piper, every commit went
+  through one Perforce process.
+- **Read scaling** — read traffic dominated. Spread it across
+  read-replicas keyed by content hash so they don't need
+  cross-shard consistency for reads.
+- **Spatial locality** — engineers in dc/EU/SF read from replicas
+  in their region; central writes get pushed out.
+
+Avn is nowhere near that scale today. But the architecture decisions
+we make now (or don't make) shape whether we *could* go that way
+later without a rewrite. This doc is the exploration.
+
+## Current avn shape (vertical only)
+
+- One `avnserver` process per repo, one repo per dir.
+- Worker-thread pool serves HTTP concurrently; per-branch commits
+  serialise via `finalise_on_branch_`.
+- Storage: local filesystem (`.rep` files + `rep-cache.db` +
+  `merges.db`).
+- No federation. No replication. No multi-write.
+
+Bench-verified: 5000 commits at ~10/s mean throughput, RSS plateau
+~17 MB post the Aether tuple-destructure fix. Disk O(N²), pending
+`delta-dir-storage-round.md`.
+
+The cardinal vertical limits, once we hit them:
+
+1. **Single-host commit throughput.** With per-branch serialisation,
+   the max write rate on one branch = 1/(commit latency). Today
+   ~10/s. Cross-branch commits parallelise across worker threads,
+   so total write rate scales with branch count up to the worker
+   pool's contention limit.
+2. **Read fanout.** A read-heavy workload (CI farms, code search,
+   blame walkers) bottlenecks on disk IOPS and HTTP-worker count.
+3. **Single point of failure.** The avnserver process dies → service
+   is down. No standby.
+
+## Three classes of horizontal move, ordered by lift
+
+### Class 1 — Read replicas (lowest lift, highest near-term win)
+
+Add **read-only replicas** that share storage with the write
+primary. Reads (`avn log`, `avn cat`, `avn blame`, `avn list`)
+route to replicas; writes still hit the primary.
+
+How:
+- The `.rep` files are immutable once written. A replica can
+  `inotify(7)` on the repo dir (or just periodically poll) and
+  serve reads from the same files as the primary.
+- `rep-cache.db` and `merges.db` are SQLite — open them with
+  `journal_mode=WAL` and replicas read the WAL alongside the
+  primary's writes. SQLite has well-trodden read-replica patterns.
+- Replicas are stateless beyond their open file handles; spin up
+  / tear down trivially.
+- Use `std.http.proxy` to front the whole cluster — write methods
+  (`POST /commit`, `POST /copy`, `POST /branch_create`) route to
+  the primary; idempotent reads (`GET /log`, `/cat`, `/blame`)
+  load-balance across replicas.
+
+Consistency model: reads are **slightly stale** by the inotify /
+poll lag. Acceptable for `avn log` / `avn blame`; not acceptable
+for `avn info` returning the head rev to a client about to commit
+(would race). The compromise: `GET /info` always hits the primary,
+everything else hits replicas.
+
+Effort: low. Mostly an `std.http.proxy.upstream_pool_new` config
+in a sidecar, plus a `--read-only` flag on avnserver. No storage
+change. No protocol change.
+
+### Class 2 — Branch-shard cluster (medium lift)
+
+When a single primary can't keep up with write traffic, **shard
+branches across multiple write primaries**. Each branch has one
+authoritative primary; cross-branch operations (merge, copy)
+coordinate between two primaries.
+
+How:
+- Front-door `std.http.proxy` reads the branch from the request
+  URL or body, consults a branch → primary map, routes.
+- Per-primary storage stays local (no shared filesystem).
+- Cross-branch merge: the merging primary fetches source-branch
+  blobs from the source primary via avn's own HTTP API (`GET
+  /cat`, `GET /paths`), recomputes locally, commits. Idempotent
+  on retry. Same blob hashes everywhere so dedup still works
+  across primaries — bonus.
+- The branch → primary map lives in a coordination layer:
+  - Small scale: an etcd-style KV (Aether doesn't have an etcd
+    client today; could add one or use the simpler approach…)
+  - Smaller scale: a config file on a shared NFS mount; primaries
+    re-read on SIGHUP.
+- New branch creation = pick a primary (round-robin or
+  weighted), update the map atomically.
+- Branch deletion = drain → flush → remove from map.
+
+Failure modes: if a primary dies, its branches are unwritable
+until either (a) a hot-standby promotes (needs replication of
+local storage, which we don't have), or (b) the branches re-shard
+to another primary (loses any in-flight commit). Class 2 alone
+doesn't solve high-availability.
+
+Effort: moderate. Adds the coordination layer; the avn protocol
+itself doesn't change.
+
+### Class 3 — Content-shard cluster + write-coordinator (heaviest lift, true Piper-shape)
+
+Beyond branch-level sharding, **shard the storage itself by
+content hash** (cf. `git_storage.md` §4.1). A commit touches
+multiple shards (commit object, tree object, each touched blob);
+a coordinator process accepts the commit, decomposes it into
+per-shard writes, and uses a two-phase-commit-style protocol to
+make the new revision atomic.
+
+Components:
+- **Coordinator nodes** — accept client commits, validate ACLs,
+  decompose into shard writes, run 2PC.
+- **Storage shards** — content-addressed key/value, one per
+  hash-prefix partition. Blob writes are idempotent (write same
+  content again → no-op via `rep_cache_has`).
+- **Meta shard** — branch heads, ACLs, merge ledger. Smaller,
+  hot, gets its own replication.
+- **Quorum / consensus** — for the meta shard, since branch-head
+  updates need strict ordering. Raft or Paxos. Aether stdlib
+  doesn't ship one today; would need to add `std.consensus` or
+  pull in an external library.
+
+Read path: client → nearest coordinator → reads metadata locally
+→ fetches blobs from the right shards (parallel). The cost is
+per-blob latency × shard count for a large read; for `avn cat`
+of a single file, one shard hop.
+
+Effort: large. This is "build Piper-shape" — months. Worth
+specifying only if (a) the workload reasonably forecast goes
+beyond class 2's branch-sharding ceiling, or (b) high-availability
+becomes a hard requirement.
+
+## Spatial topology — replicas across regions
+
+Cross-DC reads / writes are the next axis. The relevant patterns:
+
+- **Single-master + global read replicas** — writes funnel to one
+  region; reads from anywhere. Class 1 generalised. Read latency
+  good, write latency bad for non-primary-region clients.
+- **Multi-master with conflict resolution** — every region accepts
+  writes, asynchronously reconciles. Avn's serialise-per-branch
+  semantics make this *hard* — multi-region same-branch commit is
+  a strict ordering violation. Workable only if branches partition
+  by region (e.g. `eu/main` is only writable from the EU primary).
+- **Region-as-shard (Class 2 generalisation)** — each region is a
+  write primary for "its" branches. Cross-region operations are
+  cross-shard merges. Same machinery as the single-DC Class 2,
+  just with WAN-latency cost factored in.
+
+For avn's likely audience (one-DC SVN-shaped use), regional
+replication is over-engineering. Worth mentioning so the
+single-DC simplifications we lock in don't preclude it later.
+
+## When to flip — workload signals
+
+We should be paying attention if any of these start showing up in
+the bench:
+
+| Signal | Implies | Class to apply |
+|---|---|---|
+| 1 primary at ~80% CPU under steady commit load | write throughput ceiling near | Class 2 |
+| `GET /log` p99 latency creeping past ~1 s on multi-thousand-commit history | read-side disk-bound | Class 1 |
+| Single-host unavailability becomes a real operational complaint | HA gap | Class 1 (sync replicas) or Class 3 (Raft) |
+| Total repo size approaching ~50 GB on disk | per-shard gc/repack overhead starts to bite | `git_storage.md` §4 sharding (still 1-DC) |
+| Sustained > 50 commits/s | single-primary serialisation saturated | Class 2 + reconsider per-branch lock granularity |
+| > 100 GB → 1 TB | single-host storage exhausted | Class 3 + storage sharding |
+
+Today we're at none of these. The doc exists so the design lens
+is set if any of them surface.
+
+## Aether-side opportunities
+
+Two stdlib pieces lower the cost of these moves:
+
+- **`std.http.proxy`** — already ships the upstream pool, weighted
+  load-balancing, drain/undrain, rate limit, cookie sessions. The
+  front door for Class 1 / Class 2 is built. We'd add an avn-aware
+  routing rule on top — read /info → primary; everything else →
+  whatever.
+- **`std.actors`** (Aether actor model) — Piper-shape coordinator
+  ↔ shard messaging is the textbook actor-model use case. Each
+  shard = actor; coordinator multicasts a 2PC prepare/commit to
+  the touched actors. The h2-server side already underpins the
+  http stack, so actor messages can be carried as h2 streams if we
+  want low-latency intra-cluster RPC.
+
+A `std.consensus` (Raft) library would be the one missing piece.
+Worth filing against aether-lang-org if Class 3 is ever on the
+roadmap.
+
+## Recommendation
+
+**Do nothing today.** None of the signals are firing. avn-vs-svn
+RSS now tracks; disk O(N²) is the only remaining gap and
+`delta-dir-storage` solves it on a single host.
+
+**File and remember.** Keep this doc current so when a workload
+surfaces, the Class-1 / Class-2 / Class-3 ladder is the design
+language we already share. The "two-stage migration" trap (jumping
+straight from one-host to Piper-shape without the Class 1 / Class 2
+intermediate) is the failure mode this doc is meant to prevent.
+
+## Open follow-up docs to write
+
+- `consensus-needs.md` — if Class 3 ever looks real, lay out the
+  exact synchronous-quorum needs (branch head update, ACL change,
+  merge-ledger insert) so we know what shape of consensus library
+  to require.
+- `replica-staleness-bound.md` — for Class 1, formalise the SLA on
+  read staleness (what's the contract — eventually-consistent
+  with bound? strict prefix of writes?).

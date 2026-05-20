@@ -5,6 +5,58 @@ Tests are 32/32 green at HEAD (bash integration suite) plus 8/8
 Aether-native unit tests; 100% Aether (zero hand-written C); naming
 sweep finished through Round 206.
 
+## Delta-dir-storage round — in progress
+
+`delta-dir-storage-round.md` is the spec. Step 1 landed `7457640`
+(D-rep envelope, encode/decode, `rep_write_blob_delta` — no
+`rebuild_dir` wiring, no integration tests yet). Remaining baby commits:
+
+  Step 2. **Integration tests** per spec §11.
+  `repo_storage/.tests-rep_delta.ae` + `repo_storage/test_rep_delta.ae`:
+  - Round-trip: write B1 raw, write B2 delta-against-B1, read B2,
+    assert bytes equal.
+  - 3-deep chain: B1 raw → B2 delta(B1) → B3 delta(B2). Read B3,
+    assert bytes equal.
+  - Missing base: write a D-rep whose base file is deleted; read
+    returns `""` (no crash).
+  - Self-tuning fallback: pass a base where delta isn't smaller →
+    verify the envelope's tag byte is `R` or `Z`, not `D`.
+  Suite must stay green between this commit and step 3.
+
+  Step 3. **Wire `rebuild_dir`** to use `rep_write_blob_delta`
+  against the base directory blob, plus `.dircache/<sha>` sidecar
+  (§8). The sidecar holds the full uncompressed bytes of the
+  *current generation* of directory blobs so the commit hot-path
+  read is O(1). Recursive depth = directory tree depth, normally
+  small. Corruption-class change — gated on step 2's tests passing
+  AND a full 5000-commit bench showing disk drop from ~745 MB
+  toward svn's ~530 MB.
+
+### Hypothetical follow-ons (deferred — file when one becomes load-bearing)
+
+- **Skip-deltas** (spec §10) — O(log N) old-rev reads without the
+  cache crutch. Needs per-directory version-history tracking, which
+  avn's content-addressed store doesn't carry natively. Land only
+  if old-rev read latency becomes a real complaint.
+- **Delta-encoding file blobs** — same `D`-rep envelope, applied to
+  file content reps. Useful only for files with stable structure
+  across versions (source code, configs); useless for binary +
+  already-compressed content. Self-tuning fallback handles the
+  no-win case but adds an `xdelta_compute` call per write.
+- **`.dircache` lifecycle hygiene** — once step 3 lands, the cache
+  needs an LRU bound or per-branch eviction. Today's spec evicts
+  only on supersession (step 5); a churning branch could keep
+  many old generations resident.
+- **`avnadmin verify` for D-rep chains** — walk every D-rep and
+  confirm `hash(reconstructed_payload) == sha`. Currently
+  `rep_read_decoded` length-checks against the rep-cache row but
+  not the hash itself.
+- **Repack / GC round** — once D-rep is wired, write-amplification
+  of churning files goes up modestly (each write writes a small
+  delta against a not-yet-collapsed base). A `avnadmin repack`
+  round would consolidate long delta chains into a new raw root
+  + fresh deltas off it. Same shape as `git gc`.
+
 ## gh-issue #2 — lzf compression for the commit-upload wire path
 
 <https://github.com/aether-lang-org/avn/issues/2>
@@ -79,6 +131,45 @@ Steps (each one baby commit per cadence):
 Out of scope:
 - Download-path (GET) compression — measure separately before deciding.
 - Any change to the at-rest storage codec.
+
+### Lzf for other wire operations (hypothetical, after #2)
+
+Once #2 lands and a 5000-commit bench has shown win, the same envelope
+(`Content-Encoding: x-lzf` + `X-Avn-Raw-Length`) extends mechanically
+to other wire ops. Candidates, ordered by likely win:
+
+- **`PUT` (path_put)** — same shape as commit-upload, single-blob body.
+  Likely win ≈ commit-upload's. Spec explicitly calls this out as
+  the natural follow-on.
+- **`avn merge` request body** — currently sends the txn description
+  back to the server; small but compressible. Marginal win, but free
+  once the helper exists.
+- **`avn cp URL@REV URL/dst`** — copy-from-past-rev request body
+  carries the source spec; small.
+- **Bulk-read responses (`GET /log`, `/blame`, `/list`)** — *downloads*,
+  out of scope for the commit-upload doc but the bigger potential
+  win for reading large repos. Has different tradeoffs (response is
+  cacheable, ratio matters more than latency, multiple consumers
+  per write); needs its own measurement and might want gzip via
+  `std.http.middleware.use_gzip` rather than lzf.
+
+Don't land any of these without a measurement against the baseline.
+A wire-compression knob that doesn't pay rent in the bench is noise.
+
+## Pluggable server-side storage backends — design
+
+See `git_storage.md` (full design for git's pack/object format as a
+hidden backend) and the "other backends" section there. Companion docs:
+
+- `horizontal-scaling-possibilities.md` — sharding strategies if
+  vertical Perforce-shape scaling stops being enough (Piper analog).
+- `sidecar-possibilities.md` — auxiliary services around avnserver
+  (auth/audit/cache/notification/search/metrics), leveraging
+  `std.http.middleware` / `std.http.proxy` / `std.http.script_gateway`
+  / `std.http.server.vcr`.
+
+All three are exploratory — read before deciding. None are committed
+work yet.
 
 ## MB-H — Server-side merge ledger (replacing `svn:mergeinfo`)
 
