@@ -347,20 +347,17 @@ cmd_init_() -> int {
         return 1
     }
 
-    // Get server HEAD rev + sha (parent_sha).
-    head_rev = client.remote_head_rev(base, repo)
+    // Get server HEAD rev + sha (parent_sha). Use remote_head's
+    // single-call (rev, head_sha) — head_sha is the REV blob's
+    // sha (what /commit's --parent-sha expects), NOT the root
+    // sha. Two different shas; using the wrong one trips the
+    // chain-CAS check with HTTP 409 on the first push.
+    head_rev, head_sha = client.remote_head(base, repo)
     if head_rev < 0 {
         println("avnsync init: could not contact server at ${base}/${repo}")
         return 1
     }
-    I = client.remote_info_rev(base, repo, head_rev)
-    if I == null {
-        println("avnsync init: could not fetch rev info for r${head_rev}")
-        return 1
-    }
-    parent_sha = client.remote_info_root(I)
-    parent_sha_copy = string.copy(parent_sha)
-    client.remote_info_free(I)
+    parent_sha_copy = string.copy(head_sha)
 
     // Open + install schema.
     db_path = state_db_path_(local_dir)
@@ -677,8 +674,10 @@ cmd_pull_() -> int {
     parent_rev_str = meta_get_(db, "parent_rev")
     parent_rev, _err = string.to_int(parent_rev_str)
 
-    // What's at HEAD now?
-    head_rev = client.remote_head_rev(base, repo)
+    // What's at HEAD now? remote_head returns (rev, head_sha)
+    // where head_sha is the REV blob's sha (the chain-CAS value),
+    // not the root sha — see init's matching comment.
+    head_rev, head_sha = client.remote_head(base, repo)
     if head_rev < 0 {
         sqlite.close(db)
         println("avnsync pull: could not contact server at ${base}/${repo}")
@@ -690,16 +689,7 @@ cmd_pull_() -> int {
         return 0
     }
     println("avnsync pull: rev ${parent_rev} → ${head_rev}")
-
-    // Get new parent_sha for meta update at the end.
-    I = client.remote_info_rev(base, repo, head_rev)
-    if I == null {
-        sqlite.close(db)
-        println("avnsync pull: could not fetch rev info for r${head_rev}")
-        return 1
-    }
-    new_parent_sha = string.copy(client.remote_info_root(I))
-    client.remote_info_free(I)
+    new_parent_sha = string.copy(head_sha)
 
     // Walk revs (parent_rev, head_rev], accumulate the unique
     // path set with last-seen action. Encode the (path, action)
@@ -858,8 +848,259 @@ cmd_pull_() -> int {
 }
 
 cmd_push_() -> int {
-    println("avnsync push: not yet implemented (TODO step 5)")
-    return 1
+    n = aether_args_count()
+    if n < 3 {
+        println("avnsync push: missing <sync-dir>")
+        println("  usage: avnsync push <sync-dir>")
+        return 1
+    }
+    sync_dir = aether_args_get(2)
+    db_path = state_db_path_(sync_dir)
+    if file_exists(db_path) == 0 {
+        println("avnsync push: ${db_path} not found — not a sync dir?")
+        return 1
+    }
+    db, oerr = sqlite.open(db_path)
+    if string.length(oerr) > 0 {
+        println("avnsync push: sqlite open failed: ${oerr}")
+        return 1
+    }
+
+    base = meta_get_(db, "base")
+    repo = meta_get_(db, "repo")
+    parent_sha = meta_get_(db, "parent_sha")
+    parent_rev_str = meta_get_(db, "parent_rev")
+    parent_rev, _err = string.to_int(parent_rev_str)
+
+    // Collect changes: walk files table for M/D, walk local FS
+    // for new untracked. Build (path, action, content, len) tuples
+    // as we go and apply to the commit-builder at the end.
+    //
+    // For v1 we accumulate paths into newline-joined buffers per
+    // action; the commit-build pass re-walks them to call the
+    // appropriate remote_commit_* setter. Simple, slow on huge
+    // changesets (re-stat per file), fine for the typical
+    // "<dozen edits" sync flow.
+
+    modified_paths = ""    // "<path>\n"
+    deleted_paths = ""
+    new_paths = ""
+
+    // 1. State-DB walk for tracked files: detect M / D.
+    stmt, perr = sqlite.prepare(db,
+        "SELECT path, local_hash, is_dir FROM files")
+    if string.length(perr) > 0 {
+        sqlite.close(db)
+        println("avnsync push: sqlite prepare failed: ${perr}")
+        return 1
+    }
+    tracked = ""
+    rc, _ = sqlite.step(stmt, db)
+    while rc == SQLITE_ROW {
+        path        = string.copy(sqlite.column_text(stmt, 0))
+        local_hash  = string.copy(sqlite.column_text(stmt, 1))
+        is_dir_v    = sqlite.column_int(stmt, 2)
+        tracked = string.concat(tracked, path)
+        tracked = string.concat(tracked, "\n")
+
+        if is_dir_v == 0 {
+            disk = string.concat(sync_dir, "/")
+            disk = string.concat(disk, path)
+            if file_exists(disk) == 0 {
+                deleted_paths = string.concat(deleted_paths, path)
+                deleted_paths = string.concat(deleted_paths, "\n")
+            }
+            if file_exists(disk) == 1 {
+                content, clen, rerr = fs.read_binary(disk)
+                cur_hash = ""
+                if string.length(rerr) == 0 { cur_hash = sha1_hex_(content, clen) }
+                if string.equals(cur_hash, local_hash) == 0 {
+                    modified_paths = string.concat(modified_paths, path)
+                    modified_paths = string.concat(modified_paths, "\n")
+                }
+            }
+        }
+        rc, _ = sqlite.step(stmt, db)
+    }
+    sqlite.finalize(stmt)
+
+    // 2. Local walk for untracked (new) files.
+    local_paths = walk_local_(sync_dir)
+    pos = 0
+    total_local = string.length(local_paths)
+    while pos < total_local {
+        nl = string.index_of_from(local_paths, "\n", pos)
+        end = nl
+        if end < 0 { end = total_local }
+        if end > pos {
+            cand = string.substring(local_paths, pos, end)
+            if joined_contains_(tracked, cand) == 0 {
+                new_paths = string.concat(new_paths, cand)
+                new_paths = string.concat(new_paths, "\n")
+            }
+        }
+        if nl < 0 { pos = total_local }
+        if nl >= 0 { pos = nl + 1 }
+    }
+
+    n_mod = 0
+    n_del = 0
+    n_new = 0
+    // Count newlines.
+    cm = string.length(modified_paths)
+    cd = string.length(deleted_paths)
+    cn2 = string.length(new_paths)
+    pi = 0
+    while pi < cm {
+        if string.char_at(modified_paths, pi) == 10 { n_mod = n_mod + 1 }
+        pi = pi + 1
+    }
+    pi = 0
+    while pi < cd {
+        if string.char_at(deleted_paths, pi) == 10 { n_del = n_del + 1 }
+        pi = pi + 1
+    }
+    pi = 0
+    while pi < cn2 {
+        if string.char_at(new_paths, pi) == 10 { n_new = n_new + 1 }
+        pi = pi + 1
+    }
+
+    if n_mod + n_del + n_new == 0 {
+        sqlite.close(db)
+        println("avnsync push: nothing to push (working tree matches parent_rev=${parent_rev_str}).")
+        return 0
+    }
+
+    println("avnsync push: ${n_mod} modified, ${n_del} deleted, ${n_new} new — building commit.")
+
+    // Build the commit. v1 hardcodes author="avnsync" + log
+    // describing the change counts. v2 can grow --author/--log
+    // flags.
+    log_msg = "avnsync push: "
+    log_msg = string.concat(log_msg, string.from_int(n_mod))
+    log_msg = string.concat(log_msg, "m ")
+    log_msg = string.concat(log_msg, string.from_int(n_del))
+    log_msg = string.concat(log_msg, "d ")
+    log_msg = string.concat(log_msg, string.from_int(n_new))
+    log_msg = string.concat(log_msg, "n")
+
+    cb = client.remote_commit_begin(parent_rev, "avnsync", log_msg)
+    if cb == null {
+        sqlite.close(db)
+        println("avnsync push: commit_begin failed")
+        return 1
+    }
+    client.remote_commit_set_parent_sha(cb, parent_sha)
+
+    // Modified + new: emit add_file edits.
+    // (Server treats add-existing-path as overwrite; same wire
+    // edit for both M and new.)
+    apply_paths_(cb, sync_dir, modified_paths, 1)
+    apply_paths_(cb, sync_dir, new_paths, 1)
+    // Deleted: emit delete edits.
+    apply_paths_(cb, sync_dir, deleted_paths, 0)
+
+    // Submit.
+    new_rev, new_sha = client.remote_commit_finish_with_sha(cb, base, repo)
+    if new_rev < 0 {
+        sqlite.close(db)
+        if new_rev == 0 - 12 {
+            println("avnsync push: server rejected — out of date.")
+            println("  run `avnsync pull ${sync_dir}` first, then push again.")
+            return 12
+        }
+        println("avnsync push: commit failed (rc=${new_rev}).")
+        return 1
+    }
+
+    // Success — update state. For each pushed path, the local
+    // file's hash IS the server's content; record it. Then move
+    // parent_rev/sha forward.
+    new_sha_copy = string.copy(new_sha)
+    update_pushed_(db, sync_dir, modified_paths, "")
+    update_pushed_(db, sync_dir, new_paths, "")
+    delete_pushed_(db, deleted_paths)
+
+    meta_set_(db, "parent_rev", string.from_int(new_rev))
+    meta_set_(db, "parent_sha", new_sha_copy)
+    sqlite.close(db)
+
+    println("")
+    println("avnsync push: ok. now at rev ${new_rev} (sha ${new_sha_copy}).")
+    return 0
+}
+
+// Helper: walk a newline-joined path list and call
+// remote_commit_add_file (when add=1) or remote_commit_delete
+// (add=0) for each non-empty line. For add, reads local file
+// content first.
+apply_paths_(cb: ptr, sync_dir: string, paths: string, add: int) -> int {
+    n = string.length(paths)
+    pos = 0
+    while pos < n {
+        nl = string.index_of_from(paths, "\n", pos)
+        end = nl
+        if end < 0 { end = n }
+        if end > pos {
+            path = string.substring(paths, pos, end)
+            if add == 1 {
+                disk = string.concat(sync_dir, "/")
+                disk = string.concat(disk, path)
+                content, clen, _rerr = fs.read_binary(disk)
+                client.remote_commit_add_file(cb, path, content, clen)
+            }
+            if add == 0 {
+                client.remote_commit_delete(cb, path)
+            }
+        }
+        if nl < 0 { pos = n }
+        if nl >= 0 { pos = nl + 1 }
+    }
+    return 0
+}
+
+// After a successful push, walk the list and either re-hash
+// (for add cases) and update state, or delete state rows.
+update_pushed_(db: ptr, sync_dir: string, paths: string, _unused: string) -> int {
+    n = string.length(paths)
+    pos = 0
+    while pos < n {
+        nl = string.index_of_from(paths, "\n", pos)
+        end = nl
+        if end < 0 { end = n }
+        if end > pos {
+            path = string.substring(paths, pos, end)
+            disk = string.concat(sync_dir, "/")
+            disk = string.concat(disk, path)
+            content, clen, rerr = fs.read_binary(disk)
+            new_hash = ""
+            if string.length(rerr) == 0 { new_hash = sha1_hex_(content, clen) }
+            // INSERT OR REPLACE — covers both modified (existing
+            // row) and new (no row yet).
+            files_insert_(db, path, new_hash, new_hash, 0, "clean")
+        }
+        if nl < 0 { pos = n }
+        if nl >= 0 { pos = nl + 1 }
+    }
+    return 0
+}
+
+delete_pushed_(db: ptr, paths: string) -> int {
+    n = string.length(paths)
+    pos = 0
+    while pos < n {
+        nl = string.index_of_from(paths, "\n", pos)
+        end = nl
+        if end < 0 { end = n }
+        if end > pos {
+            path = string.substring(paths, pos, end)
+            files_delete_(db, path)
+        }
+        if nl < 0 { pos = n }
+        if nl >= 0 { pos = nl + 1 }
+    }
+    return 0
 }
 
 cmd_sync_() -> int {
