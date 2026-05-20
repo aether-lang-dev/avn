@@ -69,4 +69,5 @@ main() {
     // a standalone reproducer (run `aeb repo_storage/.tests-rep_delta.ae`).
     build.dep(b, "delta/.tests-svndiff.ae")
     build.dep(b, "delta/.tests-xdelta.ae")
+    build.dep(b, "avnsync/.tests-basic.ae")
 }
