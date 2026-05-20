@@ -610,9 +610,251 @@ cmd_status_() -> int {
     return 0
 }
 
+// Lookup the recorded local_hash for `path` (or "" if untracked).
+files_lookup_hash_(db: ptr, path: string) -> string {
+    stmt, perr = sqlite.prepare(db,
+        "SELECT local_hash FROM files WHERE path = ?")
+    if string.length(perr) > 0 { return "" }
+    sqlite.bind_text(stmt, 1, path)
+    rc, _ = sqlite.step(stmt, db)
+    out = ""
+    if rc == SQLITE_ROW {
+        out = string.copy(sqlite.column_text(stmt, 0))
+    }
+    sqlite.finalize(stmt)
+    return out
+}
+
+// Update files row for an existing path (already tracked).
+files_update_(db: ptr, path: string, sha: string, local_hash: string,
+              status: string) -> string {
+    stmt, perr = sqlite.prepare(db,
+        "UPDATE files SET sha = ?, local_hash = ?, sync_status = ? WHERE path = ?")
+    if string.length(perr) > 0 { return perr }
+    sqlite.bind_text(stmt, 1, sha)
+    sqlite.bind_text(stmt, 2, local_hash)
+    sqlite.bind_text(stmt, 3, status)
+    sqlite.bind_text(stmt, 4, path)
+    rc, _ = sqlite.step(stmt, db)
+    sqlite.finalize(stmt)
+    if rc != SQLITE_DONE { return "files_update step failed" }
+    return ""
+}
+
+files_delete_(db: ptr, path: string) -> string {
+    stmt, perr = sqlite.prepare(db,
+        "DELETE FROM files WHERE path = ?")
+    if string.length(perr) > 0 { return perr }
+    sqlite.bind_text(stmt, 1, path)
+    rc, _ = sqlite.step(stmt, db)
+    sqlite.finalize(stmt)
+    if rc != SQLITE_DONE { return "files_delete step failed" }
+    return ""
+}
+
 cmd_pull_() -> int {
-    println("avnsync pull: not yet implemented (TODO step 4)")
-    return 1
+    n = aether_args_count()
+    if n < 3 {
+        println("avnsync pull: missing <sync-dir>")
+        println("  usage: avnsync pull <sync-dir>")
+        return 1
+    }
+    sync_dir = aether_args_get(2)
+    db_path = state_db_path_(sync_dir)
+    if file_exists(db_path) == 0 {
+        println("avnsync pull: ${db_path} not found — not a sync dir?")
+        return 1
+    }
+    db, oerr = sqlite.open(db_path)
+    if string.length(oerr) > 0 {
+        println("avnsync pull: sqlite open failed: ${oerr}")
+        return 1
+    }
+
+    base = meta_get_(db, "base")
+    repo = meta_get_(db, "repo")
+    parent_sha = meta_get_(db, "parent_sha")
+    parent_rev_str = meta_get_(db, "parent_rev")
+    parent_rev, _err = string.to_int(parent_rev_str)
+
+    // What's at HEAD now?
+    head_rev = client.remote_head_rev(base, repo)
+    if head_rev < 0 {
+        sqlite.close(db)
+        println("avnsync pull: could not contact server at ${base}/${repo}")
+        return 1
+    }
+    if head_rev == parent_rev {
+        sqlite.close(db)
+        println("avnsync pull: already up to date at rev ${parent_rev}.")
+        return 0
+    }
+    println("avnsync pull: rev ${parent_rev} → ${head_rev}")
+
+    // Get new parent_sha for meta update at the end.
+    I = client.remote_info_rev(base, repo, head_rev)
+    if I == null {
+        sqlite.close(db)
+        println("avnsync pull: could not fetch rev info for r${head_rev}")
+        return 1
+    }
+    new_parent_sha = string.copy(client.remote_info_root(I))
+    client.remote_info_free(I)
+
+    // Walk revs (parent_rev, head_rev], accumulate the unique
+    // path set with last-seen action. Encode the (path, action)
+    // pairs as a single newline-joined string keyed by path —
+    // later occurrences overwrite earlier ones via a simple
+    // "remove + re-append" pattern. For v1's typical churn (a
+    // few-rev catchup) this is plenty fast; an explicit map
+    // would tighten it later.
+    changes = ""     // each entry: "<path>\x01<action>\n"
+    r = parent_rev + 1
+    applied = 0
+    skipped_conflicts = 0
+    while r <= head_rev {
+        P = client.remote_paths_changed(base, repo, r)
+        cnt = client.remote_paths_count(P)
+        j = 0
+        while j < cnt {
+            ppath = string.copy(client.remote_paths_path(P, j))
+            paction = string.copy(client.remote_paths_action(P, j))
+            joined = string.concat(ppath, "\x01")
+            joined = string.concat(joined, paction)
+            joined = string.concat(joined, "\n")
+            // Naive: append. Later entries override earlier ones
+            // because process order will see the latest one last.
+            changes = string.concat(changes, string.copy(joined))
+            j = j + 1
+        }
+        client.remote_paths_free(P)
+        r = r + 1
+    }
+
+    // Apply changes in order. For repeated paths the later
+    // (latest-rev) action wins because the loop processes them
+    // in walk order.
+    cn = string.length(changes)
+    pos = 0
+    while pos < cn {
+        nl = string.index_of_from(changes, "\n", pos)
+        end = nl
+        if end < 0 { end = cn }
+        line = string.substring(changes, pos, end)
+        // Split on \x01.
+        sep = string.index_of(line, "\x01")
+        if sep > 0 {
+            path = string.substring(line, 0, sep)
+            action = string.substring(line, sep + 1, string.length(line))
+            disk = string.concat(sync_dir, "/")
+            disk = string.concat(disk, path)
+
+            // Apply per action. For "A" (add) or "M" (modify):
+            // fetch HEAD content + write. For "D" (delete):
+            // remove local + state row.
+            is_delete = 0
+            if string.equals(action, "D") == 1 { is_delete = 1 }
+
+            if is_delete == 1 {
+                // Only delete locally if state agrees the file
+                // is clean (no local edits).
+                tracked_hash = files_lookup_hash_(db, path)
+                if string.length(tracked_hash) > 0 {
+                    if file_exists(disk) == 1 {
+                        cur, clen, rerr = fs.read_binary(disk)
+                        cur_hash = ""
+                        if string.length(rerr) == 0 { cur_hash = sha1_hex_(cur, clen) }
+                        if string.equals(cur_hash, tracked_hash) == 1 {
+                            system("rm -f '${disk}'")
+                            files_delete_(db, path)
+                            println("  D ${path}")
+                            applied = applied + 1
+                        }
+                        if string.equals(cur_hash, tracked_hash) == 0 {
+                            println("  ! ${path} — server deleted, local modified — keeping local")
+                            files_update_(db, path, "", tracked_hash, "conflict")
+                            skipped_conflicts = skipped_conflicts + 1
+                        }
+                    }
+                    if file_exists(disk) == 0 {
+                        // Already gone locally — fine.
+                        files_delete_(db, path)
+                    }
+                }
+            }
+            if is_delete == 0 {
+                // Fetch HEAD content for this path.
+                body = client.remote_cat(base, repo, head_rev, path)
+                blen = string.length(body)
+                new_hash = sha1_hex_(body, blen)
+
+                tracked_hash = files_lookup_hash_(db, path)
+
+                // If file is locally modified vs tracked_hash, conflict.
+                local_hash_now = ""
+                if file_exists(disk) == 1 {
+                    cur, clen, rerr = fs.read_binary(disk)
+                    if string.length(rerr) == 0 { local_hash_now = sha1_hex_(cur, clen) }
+                }
+                is_locally_modified = 0
+                if string.length(tracked_hash) > 0 {
+                    if string.equals(local_hash_now, tracked_hash) == 0 {
+                        is_locally_modified = 1
+                    }
+                }
+                if is_locally_modified == 1 {
+                    println("  ! ${path} — server changed, local modified — skipping (conflict)")
+                    files_update_(db, path, new_hash, tracked_hash, "conflict")
+                    skipped_conflicts = skipped_conflicts + 1
+                }
+                if is_locally_modified == 0 {
+                    // Ensure parent dir exists then write.
+                    di = string.length(path) - 1
+                    last_slash = 0 - 1
+                    while di >= 0 {
+                        if string.char_at(path, di) == 47 {
+                            last_slash = di
+                            di = 0 - 1
+                        }
+                        if di >= 0 { di = di - 1 }
+                    }
+                    if last_slash > 0 {
+                        parent_rel = string.substring(path, 0, last_slash)
+                        parent_disk = string.concat(sync_dir, "/")
+                        parent_disk = string.concat(parent_disk, parent_rel)
+                        fs.mkdir_p(parent_disk)
+                    }
+                    werr = fs.write_binary(disk, body, blen)
+                    if string.length(werr) > 0 {
+                        println("  ! ${path} — write failed: ${werr}")
+                    }
+                    if string.length(werr) == 0 {
+                        if string.length(tracked_hash) > 0 {
+                            files_update_(db, path, new_hash, new_hash, "clean")
+                        }
+                        if string.length(tracked_hash) == 0 {
+                            files_insert_(db, path, new_hash, new_hash, 0, "clean")
+                        }
+                        println("  ${action} ${path}")
+                        applied = applied + 1
+                    }
+                }
+                client.remote_free(body)
+            }
+        }
+        if nl < 0 { pos = cn }
+        if nl >= 0 { pos = nl + 1 }
+    }
+
+    // Update meta to the new HEAD.
+    meta_set_(db, "parent_rev", string.from_int(head_rev))
+    meta_set_(db, "parent_sha", new_parent_sha)
+    sqlite.close(db)
+
+    println("")
+    println("avnsync pull: applied ${applied} change(s), skipped ${skipped_conflicts} conflict(s).")
+    println("  now at rev ${head_rev} (sha ${new_parent_sha}).")
+    return 0
 }
 
 cmd_push_() -> int {
