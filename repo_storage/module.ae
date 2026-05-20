@@ -17,6 +17,7 @@
 
 import contrib.sqlite
 import ffi.openssl
+import delta
 import std.fs
 import std.intarr
 import std.list
@@ -2653,6 +2654,48 @@ rep_encode_blob(data: string, length: int) -> string {
     return util.concat(header, 2, payload, payload_len)
 }
 
+// ---- D-rep (delta) encode ----------------------------------------------
+//
+// delta-dir-storage round step 1 — produce a delta-encoded blob
+// envelope keyed on a base-blob sha. Envelope shape
+// (delta-dir-storage-round.md §4):
+//
+//     <digit>\x01D<base_sha>\x01<svndiff bytes>
+//
+// `digit` is "0" (zlib irrelevant for D), `base_sha` is hex (so it
+// never contains \x01 — unambiguous separator), `<svndiff bytes>` is
+// the raw output of `delta.xdelta_compute`.
+//
+// Self-tuning: if the svndiff isn't smaller than the raw/zlib encoding,
+// fall back to plain `rep_encode_blob` (R/Z). Callers can rely on the
+// return value being "the right" envelope for the input.
+//
+// Returns "" on any failure (xdelta_compute null, base_sha empty).
+rep_encode_blob_delta(data: string, length: int,
+                     base_sha: string, base_data: string,
+                     base_len: int) -> string {
+    if string.length(base_sha) == 0 { return "" }
+
+    diff, diff_len = delta.xdelta_compute(base_data, base_len, data, length)
+    if diff_len <= 0 { return rep_encode_blob(data, length) }
+
+    base_sha_len = string.length(base_sha)
+    d_body_len = 1 + base_sha_len + 1 + diff_len   // 'D' + sha + \x01 + diff
+    plain = rep_encode_blob(data, length)
+    plain_body_len = rep_encoded_length(plain)
+    if d_body_len + 2 >= plain_body_len + 2 {
+        // Delta not smaller than raw/zlib; keep the plain envelope.
+        return plain
+    }
+
+    // Build "0\x01D" header + base_sha + "\x01" + svndiff.
+    header = string.concat("0\x01D", base_sha)
+    header = string.concat(header, "\x01")
+    // header is "0\x01D<40 hex bytes>\x01" — all printable except the
+    // two \x01 bytes; safe to walk via string.length.
+    return util.concat(header, string.length(header), diff, diff_len)
+}
+
 // Accessors the C caller uses on the encoded envelope.
 
 rep_encoded_use_zlib(encoded: string) -> int {
@@ -2714,6 +2757,25 @@ rep_read_decoded(repo: string, sha: string, uncompressed_size: int) -> string {
         if string.length(ierr) > 0 { return "" }
         if outlen != uncompressed_size { return "" }
         return bytes
+    }
+    if header == 68 {          // 'D' — delta-encoded (delta-dir-storage step 1)
+        // Payload: <base_sha>\x01<svndiff>. base_sha is hex, so the
+        // first \x01 byte is unambiguously the separator.
+        sep = string.index_of(payload, "\x01")
+        if sep <= 0 { return "" }
+        base_sha = string.substring(payload, 0, sep)
+        diff_off = sep + 1
+        diff_len = payload_len - diff_off
+        if diff_len <= 0 { return "" }
+        diff = util.slice(payload, payload_len, diff_off, payload_len)
+        // Recursive — base may itself be a D rep, chain walks.
+        base = rep_read_blob(repo, base_sha)
+        base_len_actual = string.length(base)
+        if base_len_actual == 0 { return "" }   // missing base → graceful
+        out, out_len = delta.svndiff_decode_apply(diff, diff_len,
+                                                  base, base_len_actual)
+        if out_len != uncompressed_size { return "" }
+        return out
     }
     return ""
 }
@@ -2808,8 +2870,11 @@ rep_cache_insert(repo: string, sha: string, rel_path: string,
 // lines of orchestration over Aether helpers — every step the C
 // side did was already a single extern call into Aether.
 
-const STORAGE_RAW  = 1
-const STORAGE_ZLIB = 2
+const STORAGE_RAW   = 1
+const STORAGE_ZLIB  = 2
+const STORAGE_DELTA = 3   // delta-dir-storage round step 1: D-rep envelope
+                          // <digit>\x01D<base_sha>\x01<svndiff>. See
+                          // delta-dir-storage-round.md §4 for the format.
 
 
 // Compute and persist secondary-hash rows. `joined` is the \n-
@@ -2866,6 +2931,57 @@ rep_write_blob(repo: string, data: string, length: int) -> string {
     rel_path = string.copy(rep_rel_path(sha_owned))
     storage = STORAGE_RAW
     if use_zlib == 1 { storage = STORAGE_ZLIB }
+    if rep_cache_insert(repo, sha_owned, rel_path, length, storage) != 0 {
+        return ""
+    }
+
+    joined = repo_secondary_hashes_joined(repo)
+    write_secondary_hashes_(repo, sha_owned, data, length, joined)
+
+    return sha_owned
+}
+
+// delta-dir-storage round step 1 — write a blob as a delta against
+// `base_sha` when the delta is smaller than raw/zlib. Same dedup +
+// rep-cache + secondary-hash contract as `rep_write_blob`; only the
+// on-disk envelope differs.
+//
+// Identity unchanged: the blob's sha is still `hash(data, length)` —
+// the same primary as if it were stored raw. Reads via `rep_read_blob`
+// transparently decode whichever envelope was written.
+//
+// rep-cache `storage` column: STORAGE_DELTA if the envelope used the
+// D-rep, else whichever of STORAGE_RAW/STORAGE_ZLIB the fallback chose.
+// Callers passing an empty `base_sha` or a base of zero length get
+// the plain `rep_write_blob` behavior (no delta attempted).
+rep_write_blob_delta(repo: string, data: string, length: int,
+                     base_sha: string, base_data: string,
+                     base_len: int) -> string {
+    if string.length(base_sha) == 0 { return rep_write_blob(repo, data, length) }
+    if base_len <= 0 { return rep_write_blob(repo, data, length) }
+
+    primary = repo_primary_hash(repo)
+    sha = openssl.crypto_hash_hex(primary, data, length)
+    if string.length(sha) == 0 { return "" }
+
+    sha_owned = string.copy(sha)
+    if rep_cache_has(repo, sha_owned) == 1 { return sha_owned }
+
+    encoded = rep_encode_blob_delta(data, length, base_sha, base_data, base_len)
+    if string.length(encoded) == 0 { return "" }
+    use_zlib = rep_encoded_use_zlib(encoded)
+    // Tag byte after the "<digit>\x01" header (envelope position 2)
+    // — 'R' / 'Z' / 'D'. Default to STORAGE_RAW/ZLIB unless we see 'D'.
+    storage = STORAGE_RAW
+    if use_zlib == 1 { storage = STORAGE_ZLIB }
+    if string.length(encoded) >= 3 {
+        if string.char_at(encoded, 2) == 68 { storage = STORAGE_DELTA }
+    }
+
+    werr = rep_write_encoded(repo, sha_owned, encoded)
+    if string.length(werr) > 0 { return "" }
+
+    rel_path = string.copy(rep_rel_path(sha_owned))
     if rep_cache_insert(repo, sha_owned, rel_path, length, storage) != 0 {
         return ""
     }
