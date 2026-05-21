@@ -154,37 +154,51 @@ manual conflict.
 
 ## Watch mode
 
-`avnsync watch` is the typical AvnSync invocation. Loop:
+`avnsync watch` is the typical AvnSync invocation. Hybrid
+long-poll + polling loop:
 
 1. Run `avnsync sync` (pull + push).
-2. If success, sleep `--interval` seconds, loop.
-3. If failure, exponential-backoff up to a 5-minute cap; reset on
-   next success.
+2. On success: long-poll the server's `/await-change?since=R&timeout=N`
+   endpoint with `timeout=interval`. The server wakes the client
+   within ~250 ms when a new commit lands, OR returns
+   `moved=0` at the timeout — either way the next sync fires.
+3. On `cmd_sync_` failure: exponential-backoff sleep up to a
+   5-minute cap; reset on next success.
+4. On long-poll transport error (pre-await-change server,
+   network hiccup, SIGTERM): 1-second retry sleep, then loop.
+   Never worse than pure polling.
+
+Net effect: a remote commit propagates to a watcher in **under
+a second**, not at the configured `--interval`. The interval
+becomes a *worst-case* — useful only as a fallback when the
+long-poll fails or as a forced re-sync for local edits the
+server can't see yet.
 
 Cycle output is whatever `pull` + `push` already print:
 
 ```
-$ avnsync watch ~/dir --interval 5
-avnsync watch: /home/paul/dir (interval 5s; Ctrl-C to stop)
+$ avnsync watch ~/dir --interval 30
+avnsync watch: /home/paul/dir (interval 30s, long-poll fast-path; Ctrl-C to stop)
 avnsync pull: at rev 7 — nothing new.
 avnsync push: 0 modified, 0 deleted, 0 new — building commit.
   nothing to push.
+…                          # (long-poll quietly waits here)
+avnsync pull: at rev 8 — 1 file updated.    # ~ms after the remote commit lands
+avnsync push: 0 modified, 0 deleted, 0 new — building commit.
+  nothing to push.
 …
-avnsync pull: at rev 8 — 1 file updated.
-avnsync push: 1 modified, 0 deleted, 0 new — building commit.
-
-avnsync push: ok. now at rev 9 (sha …); 1 file(s) auto-merged.
 ```
 
-Polling cadence is the only inotify-free option today; an SSE /
-long-poll fast path is on the roadmap (`avn-to-avnsync notifications`).
+Pre-await-change servers (or any transport failure) drop
+gracefully back to plain polling at the configured `--interval`.
 
 ## Tests
 
 ```bash
-aeb avnsync/.tests-basic.ae       # CLI primitives: init / status / pull / push / sync (8 cases)
-aeb avnsync/.tests-auto_merge.ae  # MB-I round-trip: clean merge + text conflict + binary conflict (21 cases)
-aeb avnsync/.tests-watch.ae       # Watch-mode polling loop (3 cases)
+aeb avnsync/.tests-basic.ae            # CLI primitives: init / status / pull / push / sync (8 cases)
+aeb avnsync/.tests-auto_merge.ae       # MB-I round-trip: clean merge + text conflict + binary conflict (21 cases)
+aeb avnsync/.tests-watch.ae            # Watch-mode polling loop (3 cases)
+aeb avnsync/.tests-watch_fastpath.ae   # Long-poll fast-path (3 cases) — proves sub-second wake-up on commits
 ```
 
 All three are in the top-level `aeb` aggregator — `aeb` from the
@@ -197,6 +211,7 @@ Tracked in the main avn [TODO.md](../TODO.md) under "AvnSync v2".
 - v1 — CLI primitives (init / status / pull / push / sync): **shipped**
 - v1.x — MB-I auto-merge / conflict markers / binary safety: **shipped**
 - v2 step 1 — `avnsync watch` polling loop: **shipped**
+- v2 step 1.b — long-poll fast path via server `/await-change`: **shipped**
 - v2 step 2 — GUI binary via [aether-ui](../../aether-ui/): **queued**
 - v2 step 4 — tray icon (state-driven idle/syncing/dirty/conflict
   glyphs, "sync now / pause / quit" menu): **queued**
