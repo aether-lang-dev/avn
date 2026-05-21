@@ -3465,13 +3465,20 @@ struct Txn {
     merge_source_branch: string
     merge_source_revs: ptr
     merge_verb: int
+    // MB-I-3.a: paths whose content got auto-merged by
+    // merge_drifted_paths_ (clean 3-way merge during a stale-WC
+    // commit). The merged bytes are already in t.contents at the
+    // matching slot; this list lets commit_from_body know which
+    // slots to surface in the response so the client can write the
+    // merged content back to its WC.
+    merged_paths: ptr
 }
 
 txn_new(base_rev: int) -> ptr {
-    // 112 bytes covers the 11-field struct (1 int + 9 ptr/string + 1
-    // int + padding) on 64-bit. Pre-Round-272 alloc was 64 (7
-    // fields); Round 272 bumped to 96.
-    raw = malloc(112)
+    // 120 bytes covers the 12-field struct (1 int + 10 ptr/string +
+    // 1 int + padding) on 64-bit. Pre-Round-272 alloc was 64 (7
+    // fields); Round 272 bumped to 96; MB-I-3.a bumped to 120.
+    raw = malloc(120)
     if raw == null { return null }
     t = raw as *Txn
     t.base_rev     = base_rev
@@ -3485,6 +3492,7 @@ txn_new(base_rev: int) -> ptr {
     t.merge_source_branch = ""
     t.merge_source_revs   = list_new()
     t.merge_verb          = MERGE_VERB_APPLIED
+    t.merged_paths        = list_new()
     return raw
 }
 
@@ -3498,6 +3506,7 @@ txn_free(t_ptr: ptr) {
     list_free(t.copy_shas)
     int_vec_free(t.copy_kinds)
     list_free(t.merge_source_revs)
+    list_free(t.merged_paths)
     free(t_ptr)
     return
 }
@@ -3681,12 +3690,24 @@ merge_drifted_paths_(repo: string, txn: ptr, drifted: ptr,
             theirs, string.length(theirs))
         if status == 0 {
             txn_edit_set_content_(txn, slot, merged, string.length(merged))
+            t_ = txn as *Txn
+            list_add_raw(t_.merged_paths, path)
         } else {
             conflicts = conflicts + 1
         }
         i = i + 1
     }
     return conflicts
+}
+
+// MB-I-3.a accessor: paths that got auto-merged during this txn's
+// commit_finalise. The merged bytes live in `t.contents` at the
+// corresponding slot — look up via txn_find_slot_ then
+// txn_edit_content_data / _len. Empty list when no merge fired.
+txn_merged_paths(t_ptr: ptr) -> ptr {
+    if t_ptr == null { return null }
+    t = t_ptr as *Txn
+    return t.merged_paths
 }
 
 // ---- Merge metadata (Round 272 / Phase 1.3) -----------------------------
