@@ -1645,8 +1645,13 @@ const SQLITE_DONE = 101
 ledger_open_(repo: string) -> ptr {
     db, oerr = sqlite.open("${repo}/merges.db")
     if string.length(oerr) > 0 { return null }
+    // Class-1 horizontal scaling: WAL mode so replica avnserver
+    // processes can attach concurrently while the write primary
+    // records ledger rows. Persistent in the file header. (Same
+    // motivation as rep-cache.db's WAL setting in
+    // avnadmin.admin_db_init_schema.)
     err = sqlite.exec(db,
-        "CREATE TABLE IF NOT EXISTS merge_event (  rev_sha TEXT NOT NULL,  target_branch TEXT NOT NULL,  source_branch TEXT NOT NULL,  rev_num INTEGER NOT NULL DEFAULT 0,  verb INTEGER NOT NULL,  author TEXT NOT NULL,  ts TEXT NOT NULL,  PRIMARY KEY (rev_sha, source_branch));CREATE TABLE IF NOT EXISTS merge_source_rev (  target_branch  TEXT NOT NULL,  source_branch  TEXT NOT NULL,  source_rev_sha TEXT NOT NULL,  rev_sha        TEXT NOT NULL,  PRIMARY KEY (target_branch, source_branch, source_rev_sha, rev_sha));CREATE INDEX IF NOT EXISTS msr_target_sha ON merge_source_rev (target_branch, source_rev_sha);CREATE INDEX IF NOT EXISTS me_target ON merge_event (target_branch);")
+        "PRAGMA journal_mode=WAL;CREATE TABLE IF NOT EXISTS merge_event (  rev_sha TEXT NOT NULL,  target_branch TEXT NOT NULL,  source_branch TEXT NOT NULL,  rev_num INTEGER NOT NULL DEFAULT 0,  verb INTEGER NOT NULL,  author TEXT NOT NULL,  ts TEXT NOT NULL,  PRIMARY KEY (rev_sha, source_branch));CREATE TABLE IF NOT EXISTS merge_source_rev (  target_branch  TEXT NOT NULL,  source_branch  TEXT NOT NULL,  source_rev_sha TEXT NOT NULL,  rev_sha        TEXT NOT NULL,  PRIMARY KEY (target_branch, source_branch, source_rev_sha, rev_sha));CREATE INDEX IF NOT EXISTS msr_target_sha ON merge_source_rev (target_branch, source_rev_sha);CREATE INDEX IF NOT EXISTS me_target ON merge_event (target_branch);")
     if string.length(err) > 0 { sqlite.close(db); return null }
     return db
 }

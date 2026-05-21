@@ -1,0 +1,144 @@
+// Class-1 horizontal-scaling step-2 — replica-attach test. Primary
+// commits, replica's GET /info should reflect the new HEAD without
+// the primary's SQLite lock blocking the replica's read. Relies on
+// WAL journal mode set by admin_db_init_schema +
+// merge_ledger_open_'s schema-init exec.
+
+import contrib.aeocha
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+argv_new() -> { return list_new() }
+argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
+
+sh(cmd: string) -> {
+    argv = argv_new()
+    argv_push(argv, "-c")
+    argv_push(argv, cmd)
+    out, status, err = os.run_capture("/bin/bash", argv, null)
+    return out, status, err
+}
+
+main() {
+    fw = aeocha.init()
+    avn_bin = os_getenv("AVN_BIN")
+    p_port  = os_getenv("PRIMARY_PORT")
+    r_port  = os_getenv("REPLICA_PORT")
+
+    // p_base / r_base are the avn-client base URLs ("/demo" suffix
+    // — the client derives the actual /repos/demo/<path> endpoints
+    // from this). The HTTP probes below use the REST path directly,
+    // so they prefix with /repos/demo/<…>.
+    p_base = string.concat("http://127.0.0.1:", string.concat(p_port, "/demo"))
+    r_base = string.concat("http://127.0.0.1:", string.concat(r_port, "/demo"))
+    p_rest = string.concat("http://127.0.0.1:", string.concat(p_port, "/repos/demo"))
+    r_rest = string.concat("http://127.0.0.1:", string.concat(r_port, "/repos/demo"))
+
+    wc = "/tmp/avn_test_replica_wc"
+
+    // Pre-checkout + commit to the primary. Seed HEAD is rev 3; after
+    // this commit HEAD on the primary should be rev 4. The replica
+    // sees the same on-disk repo, so its HEAD should match within a
+    // SQLite WAL coherency window.
+    prep = "rm -rf "
+    prep = string.concat(prep, wc)
+    prep = string.concat(prep, " && ")
+    prep = string.concat(prep, avn_bin)
+    prep = string.concat(prep, " checkout ")
+    prep = string.concat(prep, p_base)
+    prep = string.concat(prep, " ")
+    prep = string.concat(prep, wc)
+    prep = string.concat(prep, " >/dev/null && cd ")
+    prep = string.concat(prep, wc)
+    prep = string.concat(prep, " && echo 'replica-test commit' > NEWFILE && ")
+    prep = string.concat(prep, avn_bin)
+    prep = string.concat(prep, " add NEWFILE >/dev/null && ")
+    prep = string.concat(prep, avn_bin)
+    prep = string.concat(prep, " commit --author repltest --log 'class-1 step-2 probe'")
+    _, prep_st, _ = sh(prep)
+
+    // Pre-build the probes so each closure captures only a string
+    // (closure-typer gotcha — see avn LLM.md).
+    primary_info_cmd = "curl -s "
+    primary_info_cmd = string.concat(primary_info_cmd, p_rest)
+    primary_info_cmd = string.concat(primary_info_cmd, "/info")
+
+    replica_info_cmd = "curl -s "
+    replica_info_cmd = string.concat(replica_info_cmd, r_rest)
+    replica_info_cmd = string.concat(replica_info_cmd, "/info")
+
+    primary_status = "curl -s -o /dev/null -w '%{http_code}' "
+    primary_status = string.concat(primary_status, p_rest)
+    primary_status = string.concat(primary_status, "/info")
+
+    replica_status = "curl -s -o /dev/null -w '%{http_code}' "
+    replica_status = string.concat(replica_status, r_rest)
+    replica_status = string.concat(replica_status, "/info")
+
+    replica_log = "curl -s "
+    replica_log = string.concat(replica_log, r_rest)
+    replica_log = string.concat(replica_log, "/log")
+
+    replica_cat = "curl -s "
+    replica_cat = string.concat(replica_cat, r_rest)
+    replica_cat = string.concat(replica_cat, "/rev/4/cat/NEWFILE")
+
+    replica_commit_status = "curl -s -o /dev/null -w '%{http_code}' "
+    replica_commit_status = string.concat(replica_commit_status,
+        "-X POST -H 'Content-Type: application/json' --data '{}' ")
+    replica_commit_status = string.concat(replica_commit_status, r_rest)
+    replica_commit_status = string.concat(replica_commit_status, "/commit")
+
+    aeocha.describe(fw, "avnserver Class-1 replica: shared-storage WAL attach") {
+
+        aeocha.it("prep — primary accepts the commit") callback {
+            aeocha.expect_exit(fw, prep_st, 0,
+                "checkout + commit to primary exit 0")
+        }
+
+        aeocha.it("primary GET /info returns 200") callback {
+            out, _, _ = sh(primary_status)
+            aeocha.expect_stdout_contains(fw, out, "200", "primary /info 200")
+        }
+
+        aeocha.it("replica GET /info returns 200 (WAL attach works)") callback {
+            out, _, _ = sh(replica_status)
+            aeocha.expect_stdout_contains(fw, out, "200",
+                "replica /info 200 — replica successfully opened rep-cache.db while primary holds it")
+        }
+
+        aeocha.it("replica's /info reports the same HEAD as primary") callback {
+            p_out, _, _ = sh(primary_info_cmd)
+            r_out, _, _ = sh(replica_info_cmd)
+            // Pull "head":N from both bodies. The numbers must match.
+            aeocha.expect_stdout_contains(fw, p_out, "\"head\":4",
+                "primary at rev 4 post-commit")
+            aeocha.expect_stdout_contains(fw, r_out, "\"head\":4",
+                "replica at rev 4 — sees the primary's commit via WAL")
+        }
+
+        aeocha.it("replica's /log includes the new commit's log message") callback {
+            out, _, _ = sh(replica_log)
+            aeocha.expect_stdout_contains(fw, out, "class-1 step-2 probe",
+                "replica reads commit log written by primary")
+        }
+
+        aeocha.it("replica's /rev/4/cat/NEWFILE serves the new file") callback {
+            out, _, _ = sh(replica_cat)
+            aeocha.expect_stdout_contains(fw, out, "replica-test commit",
+                "replica serves the file body written by primary")
+        }
+
+        aeocha.it("replica POST /commit is still rejected (--read-only)") callback {
+            out, _, _ = sh(replica_commit_status)
+            aeocha.expect_stdout_contains(fw, out, "405",
+                "replica refuses writes")
+        }
+    }
+
+    aeocha.run_summary(fw)
+}

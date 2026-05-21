@@ -16,11 +16,12 @@ main() {
     build.dep(b, "avnadmin/.tests.ae")
 
     // svnserver — split into separate .tests-*.ae files: server-
-    // side endpoints, single-file PUT, and the --read-only Class-1
-    // primitive.
+    // side endpoints, single-file PUT, plus the Class-1 horizontal-
+    // scaling primitives (--read-only flag, replica-attach via WAL).
     build.dep(b, "avnserver/.tests-server.ae")
     build.dep(b, "avnserver/.tests-put.ae")
     build.dep(b, "avnserver/.tests-read_only.ae")
+    build.dep(b, "avnserver/.tests-replica.ae")
 
     // avn — all 10 tests on SDK fixtures, one .tests-<tag>.ae each.
     build.dep(b, "avn/.tests-acl.ae")

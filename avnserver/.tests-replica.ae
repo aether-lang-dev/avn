@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+// Class-1 horizontal-scaling step-2 integration test. Spins TWO
+// avnserver processes against the SAME on-disk fixture repo:
+//
+//   primary   — write-capable, port 9713
+//   replica   — --read-only,    port 9714
+//
+// avnserver opens rep-cache.db / merges.db in WAL mode (set at
+// schema-init time), so the primary's writes don't block the
+// replica's reads. The test commits to the primary then verifies
+// the replica's GET /info reflects the new HEAD.
+
+import build
+import aether
+import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
+               path, seed_bin, bin, args, port, ready_after_ms)
+
+main() {
+    b = build.start()
+    build.dep(b, "avnserver")
+    build.dep(b, "avnserver/.build-seed.ae")
+    build.dep(b, "avn")
+
+    aether.driver_test(b) {
+        driver("test_replica_driver.ae")
+        output("test_replica_driver")
+
+        binary_under_test(b, "avn") {
+            path("target/avn/bin/avn")
+        }
+
+        fixture_seed(b, "test_repl") {
+            path("/tmp/avn_aeb_test_repl_repo")
+            seed_bin("target/avnserver/bin/avn-seed")
+        }
+        fixture_server(b, "primary") {
+            bin("target/avnserver/bin/avnserver")
+            args("demo $TEST_REPL_PATH 9713")
+            port(9713)
+            ready_after_ms(1500)
+        }
+        fixture_server(b, "replica") {
+            bin("target/avnserver/bin/avnserver")
+            // Same on-disk repo, different port, --read-only.
+            args("demo $TEST_REPL_PATH 9714 --read-only")
+            port(9714)
+            ready_after_ms(1500)
+        }
+    }
+}

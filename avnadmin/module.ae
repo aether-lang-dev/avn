@@ -179,12 +179,20 @@ tagged_rest(line: string, prefix: string) -> string {
 const SQLITE_ROW = 100
 
 // Install rep_cache + path_rev tables. Idempotent.
+//
+// Class-1 horizontal scaling: `PRAGMA journal_mode=WAL` is set
+// here so that read-only replica avnserver processes can attach
+// to the same rep-cache.db file while the write primary commits.
+// The default delete-journal mode takes an exclusive lock during
+// commits, blocking replicas. WAL mode allows many concurrent
+// readers + one writer. Persists in the file header — set once at
+// create-time, subsequent opens auto-use WAL.
 admin_db_init_schema(repo: string) -> string {
     db, oerr = sqlite.open("${repo}/rep-cache.db")
     if string.length(oerr) > 0 { return "open failed" }
 
     err = sqlite.exec(db,
-        "CREATE TABLE IF NOT EXISTS rep_cache (  hash TEXT PRIMARY KEY,  rel_path TEXT NOT NULL,  uncompressed_size INT NOT NULL,  storage INT NOT NULL);CREATE TABLE IF NOT EXISTS path_rev (  branch TEXT NOT NULL,  path   TEXT NOT NULL,  rev    INTEGER NOT NULL,  PRIMARY KEY (branch, path, rev));CREATE INDEX IF NOT EXISTS path_rev_lookup ON path_rev (branch, path);")
+        "PRAGMA journal_mode=WAL;CREATE TABLE IF NOT EXISTS rep_cache (  hash TEXT PRIMARY KEY,  rel_path TEXT NOT NULL,  uncompressed_size INT NOT NULL,  storage INT NOT NULL);CREATE TABLE IF NOT EXISTS path_rev (  branch TEXT NOT NULL,  path   TEXT NOT NULL,  rev    INTEGER NOT NULL,  PRIMARY KEY (branch, path, rev));CREATE INDEX IF NOT EXISTS path_rev_lookup ON path_rev (branch, path);")
     sqlite.close(db)
     if string.length(err) > 0 { return err }
     return ""
