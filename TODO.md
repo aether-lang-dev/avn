@@ -583,10 +583,12 @@ markers written to the client's WC for human resolution.
   structured return (vs. signed-int rc) was noted as a TODO; the
   MB-I work didn't need it (uses txn side-channel + msg-slot
   overload). Cleanup is cosmetic.
-- `avnsync status` could surface paths with diff3 markers as a
+- ~~`avnsync status` could surface paths with diff3 markers as a
   distinct status (e.g. `C` for conflict). Today they appear as
   modified (M). The marker substring (`^<<<<<<< `) is a reliable
-  per-file signal — quick win.
+  per-file signal — quick win.~~ **DONE in `962bc6e`** — new
+  `has_conflict_markers_` helper plus an extra status-text
+  assertion (avnsync:auto_merge 14/14).
 
 Filed for parallel work with AvnSync v1; doesn't block v1's
 initial CLI primitives.
@@ -658,11 +660,15 @@ is now unblocked end-to-end.
 
 ### v2 baby-commit plan (sketch — not committed work yet)
 
-  1. **Watch-mode skeleton** — `avnsync watch <local>` subcommand,
-     polling-loop scaffold (inotify wrapper TBD when
-     `std.fs.watch` lands; until then, periodic re-stat). Daemon
-     concerns (debounce, exponential backoff on push failures,
-     idle-cycle slowdown) included here.
+  1. **Watch-mode skeleton** — **DONE in `e58d88d`**.
+     `avnsync watch <sync-dir> [--interval SEC]` polls cmd_sync_
+     at the given cadence (default 30s, capped at 5min via
+     exponential backoff on failure). Test:
+     avnsync/.tests-watch + test_watch_driver — 3/3 (background
+     watcher with --interval 1, write a file, verify the server
+     receives it within one cycle). Inotify / kqueue /
+     ReadDirectoryChangesW are deferred — std.fs.watch upstream
+     ask still open, polling shape covers the canonical workflow.
 
   2. **GUI binary** — sibling `avnsync_gui/` directory with its
      own `.build.ae` + `main.ae`. Imports `aether_ui` plus the
