@@ -616,12 +616,14 @@ non-overlap concurrent edits cleanly; overlapping edits get diff3
 markers written to the client's WC for human resolution.
 
 **Follow-ups (queued, no urgency)**:
-- Binary-file drift: today's merge attempt runs diff3 on binary
-  paths and produces unusable conflict markers. A `git`-like
-  content-type sniff would surface "binary conflict" as a distinct
-  status; today it's indistinguishable from a text conflict.
-  Likely-low-priority — the no-merge-on-binary outcome matches
-  what classical SVN does.
+- ~~Binary-file drift: today's merge attempt runs diff3 on binary
+  paths and produces unusable conflict markers.~~ **DONE in
+  `03a5c21`** as MB-I-6. Server detects via git's NUL-in-first-8KB
+  heuristic; emits `binary_conflicts:[path,...]` in the 409 body
+  alongside `conflicts`; client / wc_commit / cmd_push_ surface as
+  exit code 6 ("binary conflict, local file NOT modified") and
+  leave the on-disk content alone. avnsync:auto_merge 21/21
+  (was 14/14) covers the round-trip.
 - A pre-Round-272 vintage `commit_finalise` migration to a
   structured return (vs. signed-int rc) was noted as a TODO; the
   MB-I work didn't need it (uses txn side-channel + msg-slot
