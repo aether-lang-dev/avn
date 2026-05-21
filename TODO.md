@@ -5,47 +5,48 @@ Tests are 32/32 green at HEAD (bash integration suite) plus 8/8
 Aether-native unit tests; 100% Aether (zero hand-written C); naming
 sweep finished through Round 206.
 
-> **⚠ ACTIVE UPSTREAM SNAFUS (2026-05-20)** — **two** avn roadmap
-> items are blocked by the same family of binary-string boundary
-> issues in the Aether stdlib. Three filings already in
-> `~/scm/AetherThings/aether/`; need the Aether-maintaining Claude
-> to act.
+> **⚠ ACTIVE UPSTREAM SNAFUS (status 2026-05-21)** — four filings,
+> two now resolved upstream, one resolved-but-not-released, one
+> still pending. Local aetherc is **0.174.0**; aether trunk is
+> **0.175.0 + [current]** (two post-release fixes).
 >
-> **(1) delta-dir-storage round** — disk O(N²) fix. Step 1 landed
-> (D-rep envelope); step 2 (tests) surfaced
-> `delta.svndiff_decode_apply`-from-sibling-module returns
-> `out_len=1` (extern boundary strips AetherString header,
-> receiver's `string.char_at` strlen-truncates at byte 4 = NUL).
-> Step 3 (rebuild_dir wiring) cannot land. Filed:
+> **(1) delta-dir-storage round** — **RESOLVED upstream**. A3
+> binary-string extern-boundary fix landed via the per-param
+> `@aether string` annotation (aether changelog line 902, fixed in
+> some version <= 0.115.0 era based on changelog placement).
+> Action when we revisit: add `@aether string` to
+> `delta.svndiff_decode_apply`'s in/out string params and re-run
+> `aeb repo_storage/.tests-rep_delta.ae`. Filed:
 > `aether/binary-string-extern-boundary-blocks-delta-dir-storage.md`.
 >
-> **(2) gh-issue #2 lzf wire envelope** — wire-bytes savings.
-> Steps 1+2+3 all landed (`a32f61e` / `261430f` / `7c5e54b`); the
-> client-side lzf wrapper, the commit-body compression, and the
-> server-side decompress hook are all wired. End-to-end fails
-> because **`std.http`'s body transport truncates binary at the
-> first NUL** — client emits 237 lzf bytes, server receives 112,
-> decompress correctly errors. Filed:
-> `aether/std-http-body-truncates-at-nul.md`. Same root family
-> as (1) but a different stdlib surface.
+> **(2) gh-issue #2 lzf wire envelope** — **RESOLVED on aether
+> trunk** (`[current]` block, commit `55730ad` + hardening
+> `fcdcb70`). `http_parse_request_n(buf, len)` consults
+> Content-Length and memcpy's exact byte count. Not yet in a
+> released aetherc — locally we're on 0.174.0. Re-run gh-issue
+> #2 smoke once we bump to whatever ships next (0.176.0+).
+> Filed: `aether/std-http-body-truncates-at-nul.md`.
 >
-> **(3) repo_storage debug observability** — `--emit=lib` alias
-> stubs swallow function-body side effects (println,
-> `io.stderr_write`, `fs.append_file`), making the `branch_create`
-> 11/12 residual undebuggable. Filed:
-> `aether/emit-lib-alias-stubs-swallow-side-effects.md`. Same
-> investigation wall as the prior session.
+> **(3) repo_storage debug observability** (A5) — **still
+> pending upstream**. `--emit=lib` alias stubs swallow function-
+> body side effects (println, `io.stderr_write`,
+> `fs.append_file`), making the `branch_create` 11/12 residual
+> undebuggable. Filed:
+> `aether/emit-lib-alias-stubs-swallow-side-effects.md`.
 >
-> **(4) repo_storage prefix-collision drop** (A6, new this round)
-> — `--emit=lib`'s type-info export filter drops any public
-> function whose name is a strict prefix of another public
-> function in the same module. Symptom: consumer sees
-> "Undefined function" / "returns UNKNOWN, not a tuple" on a
-> bare-name call, even though the function is fully defined.
-> Same emit=lib code path as (3); different visible symptom.
-> Worked around in MB-I i.1 by renaming `text_merge` →
-> `srv_text_3way_merge`. Filed:
+> **(4) repo_storage prefix-collision drop** (A6) — **fix
+> implicit in 0.175.0** per sibling commit `55730ad`'s second
+> paragraph ("doesn't reproduce on 0.175.0"; regression test
+> `tests/regression/emit_lib_prefix_shadow_tuple/` locked in).
+> Our `srv_text_3way_merge` rename in repo_storage stays in
+> place until we upgrade local aetherc past 0.174.0 — pure
+> caution, no urgency to revert. Filed:
 > `aether/emit-lib-export-filter-drops-prefix-shadowed-symbols.md`.
+>
+> **Related but separate**: 0.175.0 also closes the avn-filed
+> `fs.read_binary` heap-leak (changelog line 22-30) that drove
+> avnserver's O(N²) ~800 MB-at-5000-commits RSS retention. Worth
+> a bench re-run once we bump the installed aetherc.
 >
 > See the "Delta-dir-storage round — BLOCKED", "gh-issue #2 —
 > BLOCKED", and "Aether-side asks awaiting upstream" sections
