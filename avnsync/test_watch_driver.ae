@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Paul Hammant
+//
 // Driver test for AvnSync v2 step 1 — `avnsync watch` polling-loop.
 // Background the watch process with a 1-second interval, modify a
 // file in the sync dir, wait for the next cycle to push, kill the

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Paul Hammant
+
 import build
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,

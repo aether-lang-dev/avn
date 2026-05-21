@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Paul Hammant
+//
 // Driver test for MB-I phase i.4 — avnsync surfaces server-side
 // auto-merges. Two sync dirs paired with the same repo; both start
 // at the same parent_rev. Dir A modifies a file's line 1 and pushes.
