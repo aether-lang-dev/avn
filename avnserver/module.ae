@@ -601,9 +601,29 @@ commit_from_body(req: ptr, res: ptr, repo: string) -> (int, int, string) {
             json.free(root); return -1, KIND_OUT_OF_DATE, "out of date — parent_sha sent for base_rev=0; first commit must have empty parent_sha"
         }
     } else {
-        head_sha = repos.repos_rev_blob_sha(repo, base_rev)
-        if string.length(head_sha) == 0 { json.free(root); return -1, KIND_OUT_OF_DATE, "out of date — parent_sha mismatch; fetch HEAD and retry" }
-        if string.equals(sent_parent_sha, head_sha) == 0 {
+        // R286 parent_sha CAS — proves the WC saw a valid point in
+        // the chain. MB-I-2.c: accept either the sha at base_rev
+        // (stale WC committed on top of its known base — drift
+        // detection + auto-merge takes over at finalise_on_branch_)
+        // OR the sha at current HEAD (up-to-date WC committed on top
+        // of HEAD — original R286 shape; client/wc_commit fetches
+        // `remote_head_sha` not `remote_rev_sha(base_rev)` so this
+        // arm is what every commit hits today). path_rev intervening-
+        // rev check at finalise_on_branch_ still gates actual drift
+        // — this CAS is belt-and-braces against client mis-claims
+        // about the chain, not the primary defense.
+        base_rev_sha = repos.repos_rev_blob_sha(repo, base_rev)
+        if string.length(base_rev_sha) == 0 { json.free(root); return -1, KIND_OUT_OF_DATE, "out of date — parent_sha mismatch; fetch HEAD and retry" }
+        ok = 0
+        if string.equals(sent_parent_sha, base_rev_sha) == 1 { ok = 1 }
+        if ok == 0 {
+            head_rev_ = repos.repos_head_rev(repo)
+            if head_rev_ > base_rev {
+                cur_head_sha = repos.repos_rev_blob_sha(repo, head_rev_)
+                if string.equals(sent_parent_sha, cur_head_sha) == 1 { ok = 1 }
+            }
+        }
+        if ok == 0 {
             json.free(root); return -1, KIND_OUT_OF_DATE, "out of date — parent_sha mismatch; fetch HEAD and retry"
         }
     }

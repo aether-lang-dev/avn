@@ -41,6 +41,7 @@ main() {
     build.dep(b, "working_copy/.tests-cp_mv.ae")
     build.dep(b, "working_copy/.tests-ignore.ae")
     build.dep(b, "working_copy/.tests-log_verbose.ae")
+    build.dep(b, "working_copy/.tests-mb_i_merge.ae")
     build.dep(b, "working_copy/.tests-merge.ae")
     build.dep(b, "working_copy/.tests-merge_reverse.ae")
     build.dep(b, "working_copy/.tests-mutate.ae")

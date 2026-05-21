@@ -1,0 +1,130 @@
+// Copyright 2026 Paul Hammant (portions).
+// Apache License, Version 2.0 — see LICENSE.
+//
+// Aether driver for MB-I phase i.2 — server-side 3-way auto-merge.
+// Two WCs make non-overlapping line edits to the same file from the
+// same base_rev; the second commit hits the new merge path and lands
+// cleanly (today's pre-MB-I behaviour would 409 OUT_OF_DATE).
+
+import contrib.aeocha
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+argv_new() -> { return list_new() }
+argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
+
+sh(cmd: string) -> {
+    argv = argv_new()
+    argv_push(argv, "-c")
+    argv_push(argv, cmd)
+    out, status, err = os.run_capture("/bin/bash", argv, null)
+    return out, status, err
+}
+
+main() {
+    fw = aeocha.init()
+    avn_bin = os_getenv("AVN_BIN")
+    port    = os_getenv("TEST_MB_I_MERGE_PORT")
+    url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
+    wc1     = "/tmp/avn_test_mbim_wc1"
+    wc2     = "/tmp/avn_test_mbim_wc2"
+
+    // === Round 1 prep ===
+    // Both WCs checkout from r3 (seed HEAD). WC1 rewrites README into a
+    // multi-line file and commits as r4. WC2 updates to r4 — now both
+    // WCs are in lockstep at r4 with the same README content.
+    prep1 = "rm -rf "
+    prep1 = string.concat(prep1, wc1)
+    prep1 = string.concat(prep1, " ")
+    prep1 = string.concat(prep1, wc2)
+    prep1 = string.concat(prep1, " && ")
+    prep1 = string.concat(prep1, avn_bin)
+    prep1 = string.concat(prep1, " checkout ")
+    prep1 = string.concat(prep1, url)
+    prep1 = string.concat(prep1, " ")
+    prep1 = string.concat(prep1, wc1)
+    prep1 = string.concat(prep1, " >/dev/null && ")
+    prep1 = string.concat(prep1, avn_bin)
+    prep1 = string.concat(prep1, " checkout ")
+    prep1 = string.concat(prep1, url)
+    prep1 = string.concat(prep1, " ")
+    prep1 = string.concat(prep1, wc2)
+    prep1 = string.concat(prep1, " >/dev/null && ")
+    prep1 = string.concat(prep1, "printf 'line1\\nline2\\nline3\\n' > ")
+    prep1 = string.concat(prep1, wc1)
+    prep1 = string.concat(prep1, "/README && cd ")
+    prep1 = string.concat(prep1, wc1)
+    prep1 = string.concat(prep1, " && ")
+    prep1 = string.concat(prep1, avn_bin)
+    prep1 = string.concat(prep1, " commit --author alice --log 'multi-line README' >/dev/null && cd ")
+    prep1 = string.concat(prep1, wc2)
+    prep1 = string.concat(prep1, " && ")
+    prep1 = string.concat(prep1, avn_bin)
+    prep1 = string.concat(prep1, " update >/dev/null")
+    prep1_st = 0
+    o1, prep1_st, e1 = sh(prep1)
+
+    // === Round 2: diverge + merge ===
+    // WC1 (at r4) edits line 1 → "FIRST", commits as r5.
+    // WC2 (still at r4 — NO update before this) edits line 3 → "THIRD",
+    // commits. Pre-MB-I: 409. After MB-I i.2.b + i.2.c CAS relaxation:
+    // clean merge lands as r6 with content "FIRST\nline2\nTHIRD\n".
+    diverge = "cd "
+    diverge = string.concat(diverge, wc1)
+    diverge = string.concat(diverge, " && printf 'FIRST\\nline2\\nline3\\n' > README && ")
+    diverge = string.concat(diverge, avn_bin)
+    diverge = string.concat(diverge, " commit --author alice --log 'wc1 changes line 1' >/dev/null && cd ")
+    diverge = string.concat(diverge, wc2)
+    diverge = string.concat(diverge, " && printf 'line1\\nline2\\nTHIRD\\n' > README && ")
+    diverge = string.concat(diverge, avn_bin)
+    diverge = string.concat(diverge, " commit --author bob --log 'wc2 changes line 3' 2>&1")
+    diverge_st = 0
+    diverge_out = ""
+    diverge_out, diverge_st, _ = sh(diverge)
+
+    cat_readme = avn_bin
+    cat_readme = string.concat(cat_readme, " cat ")
+    cat_readme = string.concat(cat_readme, url)
+    cat_readme = string.concat(cat_readme, " README")
+
+    aeocha.describe(fw, "MB-I phase i.2 — server-side 3-way auto-merge (clean)") {
+
+        aeocha.it("round 1 prep — 2x checkout + WC1 multi-line + WC2 update exit 0") callback {
+            aeocha.expect_exit(fw, prep1_st, 0, "round 1 prep exit 0")
+        }
+
+        aeocha.it("WC1 line-1 + WC2 line-3 — both commits succeed (auto-merge)") callback {
+            aeocha.expect_exit(fw, diverge_st, 0, "diverge exit 0; pre-MB-I would 409")
+        }
+
+        aeocha.it("WC2's commit announces a fresh revision number") callback {
+            aeocha.expect_stdout_contains(fw, diverge_out,
+                "Committed revision",
+                "merged commit landed as a fresh rev")
+        }
+
+        aeocha.it("server HEAD README has WC1's edit (FIRST)") callback {
+            out, _, _ = sh(cat_readme)
+            aeocha.expect_stdout_contains(fw, out, "FIRST",
+                "WC1's line 1 edit present in merged HEAD")
+        }
+
+        aeocha.it("server HEAD README has the shared middle line (line2)") callback {
+            out, _, _ = sh(cat_readme)
+            aeocha.expect_stdout_contains(fw, out, "line2",
+                "common middle line preserved")
+        }
+
+        aeocha.it("server HEAD README has WC2's edit (THIRD)") callback {
+            out, _, _ = sh(cat_readme)
+            aeocha.expect_stdout_contains(fw, out, "THIRD",
+                "WC2's line 3 edit present in merged HEAD")
+        }
+    }
+
+    aeocha.run_summary(fw)
+}
