@@ -466,23 +466,62 @@ locally.
          edits, server auto-merges to a fresh rev whose README
          carries both edits.
 
-  i.3. Response shape — add optional `merged_content` field to
-       the commit response JSON. Client side (avn) handles it.
-       Until this lands, the *server* has the merged content but
-       the client's local file remains its pre-merge body; a
-       subsequent edit silently overwrites the merge.
+  i.3.a. **DONE — commit `8e9d7c2`.** Txn tracks auto-merged
+         paths: new `merged_paths: ptr` field on the Txn struct,
+         appended by `merge_drifted_paths_` on each clean
+         3-way merge. Public accessor `txn_merged_paths(t)`.
+         Bumped malloc 112→120 to accommodate the new field.
 
-  i.4. AvnSync v1.x switch — when v1 push gets a 200 response
-       with `merged_content`, write it back. When v1 push gets
-       a 409 with `merged_content` (conflict), write conflict
-       markers and surface in `avnsync status`.
+  i.3.b. **DONE — commit `0fe94a7`.** Server emits the merged
+         content in the commit response. Before txn_free,
+         commit_from_body walks txn_merged_paths, base64-encodes
+         each path's content (via openssl.crypto_b64_encode), and
+         packs into a `{"<path>":"<b64>",...}` JSON object on the
+         success-path `msg` slot. handler_commit splices it into
+         the existing `{"rev":N,"rev_sha":"..."}` envelope as
+         `,"merged":{...}`. Empty `{}` skips the splice so the
+         no-drift wire shape is byte-identical to pre-MB-I.
 
-Effort: medium-large. i.1, i.2.a, i.2.b, i.2.c all done — phase
-i.2 closed with end-to-end auto-merge working. i.3 is response
-plumbing (server-side first, then client); i.4 is the avnsync
-client integration. i.2 onwards reuses the `working_copy/`
-module's existing merge3 wrapper for client-side WC merges —
-server-side is now self-contained.
+  i.3.c. **DONE — commit `c440038`.** Client parses `merged` and
+         WC writes back. Client adds:
+
+           * `parse_merged_packed_(body)` — walks `merged` object
+             into `<path>\x01<base64>\x02...` packed string.
+           * `post_commit_for_rev_sha_merged_(...)` — tuple-3
+             return picks up merged_packed alongside (rev, sha).
+           * `remote_commit_finish_with_merged(...)` — public
+             commit entry.
+
+         WC adds:
+
+           * `wc_apply_merged_packed_(wc_root, packed)` —
+             tokenises, base64-decodes via
+             `cryptography.base64_decode`, writes
+             `<wc_root>/<path>` via `util.io_write_atomic`.
+           * `wc_commit` switched to
+             `remote_commit_finish_with_merged`; on success with
+             non-empty merged_packed it calls
+             `wc_apply_merged_packed_` before returning.
+
+         Integration test `working_copy:mb_i_merge` extended to
+         9/9 (was 6/6): three new assertions on WC2's local
+         README post-merge — has FIRST (server's edit), has
+         THIRD (own edit), no longer has the pre-merge `line1`.
+
+  i.4. AvnSync v1.x — gets the merged-back content "for free"
+       since avnsync uses the same wc_commit infrastructure. The
+       cosmetic surfacing — `avnsync status` mentioning
+       "auto-merged" for files the server resolved, conflict-
+       marker write-back when the server returns 409 with
+       merged_packed (conflict markers) — is queued. The path is
+       open; the framework is in place.
+
+**Effort summary**: i.1, i.2.a/b/c, i.3.a/b/c all done — MB-I
+server-side auto-merge is feature-complete end-to-end. Two-WC
+non-overlap commit lands cleanly with both clients' edits in
+HEAD; WC2's local file gets the merged bytes written back. The
+remaining i.4 is consumer ergonomics on the existing
+infrastructure.
 
 Filed for parallel work with AvnSync v1; doesn't block v1's
 initial CLI primitives.
