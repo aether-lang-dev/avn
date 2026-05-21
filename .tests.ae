@@ -15,9 +15,12 @@ main() {
     build.dep(b, "client/.tests.ae")
     build.dep(b, "avnadmin/.tests.ae")
 
-    // svnserver — split into two .tests-*.ae files (server, put).
+    // svnserver — split into separate .tests-*.ae files: server-
+    // side endpoints, single-file PUT, and the --read-only Class-1
+    // primitive.
     build.dep(b, "avnserver/.tests-server.ae")
     build.dep(b, "avnserver/.tests-put.ae")
+    build.dep(b, "avnserver/.tests-read_only.ae")
 
     // avn — all 10 tests on SDK fixtures, one .tests-<tag>.ae each.
     build.dep(b, "avn/.tests-acl.ae")

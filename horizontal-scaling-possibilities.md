@@ -212,17 +212,159 @@ A `std.consensus` (Raft) library would be the one missing piece.
 Worth filing against aether-lang-org if Class 3 is ever on the
 roadmap.
 
+## Class-1 implementation plan (concrete baby commits)
+
+Plan-review pass 2026-05-21 — moves the recommendation from "file
+and remember" toward "the Class-1 primitive is wired". The smallest
+useful unit shipped today; the rest is queued in baby-commit
+shape so a future workload signal triggers immediate action.
+
+### Step 1 — `--read-only` flag on avnserver ✅ LANDED
+
+The minimum-viable scale-out primitive. A replica process is just
+"another avnserver with this flag set, pointed at the same on-disk
+repo". Implementation (commit at end of this section):
+
+- `read_only(opts, 1)` setter in `avnserver/module.ae`'s opts
+  pipeline, mirroring the `no_compress` shape.
+- `--read-only` argv flag in `avnserver/main.ae`, sets
+  `AVN_READ_ONLY=1` in env before serving.
+- `svnserver_dispatch` early-gates POST / PUT / DELETE: if env says
+  read-only, respond with HTTP 405 + `Allow: GET, HEAD` + message
+  body `"server is read-only (--read-only); route writes to the
+  write primary"`.
+- GET / HEAD pass through unchanged. Every existing read endpoint
+  (`/info`, `/rev/N/info`, `/rev/N/cat/...`, `/rev/N/list/...`,
+  `/log`, `/path/...` GET, `/merged/...`, `/merge_runs/...`,
+  `/branches/...` GET, etc.) works on a `--read-only` replica.
+
+Test coverage: `avnserver/.tests-read_only.ae` —
+`test_read_only_driver.ae` — 7/7. Asserts both the pass-paths
+(GET /info → 200, GET /rev/3/cat/README → 200) and the reject-
+paths (POST /commit → 405 with "read-only" body, PUT and DELETE
+on /path/... → 405, Allow header carries GET).
+
+### Step 2 — shared-storage WAL probe (next baby commit, ready to land)
+
+Multiple avnserver processes pointed at the **same** repo dir on
+local disk. Today: `rep-cache.db` and (after MB-H) `merges.db` are
+SQLite. Default journal mode is "delete" — only one writer can be
+attached at a time. A replica process trying to open the same DB
+while the primary holds an exclusive lock fails or blocks.
+
+Switch to **WAL mode** so readers can attach freely while the
+writer commits:
+
+```sql
+PRAGMA journal_mode = WAL;
+```
+
+Apply at create time (avnadmin/create.ae) and on first-open of a
+legacy delete-journal DB by the primary (one-shot upgrade —
+`PRAGMA journal_mode = WAL;` is idempotent + persists in the
+file header).
+
+`.rep` blob files are already write-once + immutable; no
+synchronization needed for replica reads. inotify(7) on
+`reps/aa/bb/` only buys notification latency reduction — for the
+Class-1 staleness contract (eventual + bounded by SQLite WAL flush
++ filesystem coherency, single-host) we don't need an explicit
+poll.
+
+**Acceptance** (the test to write):
+
+- Spin two avnserver processes against the same fixture repo; one
+  write-primary, one `--read-only` replica.
+- `avn commit` to the primary; immediately `curl /info` against
+  the replica; replica's reported HEAD matches primary's within
+  one SQLite WAL checkpoint window (~ms).
+- Replica's `GET /log` after the commit shows the new rev.
+
+### Step 3 — `std.http.proxy` front-door config example
+
+The proxy library already exists upstream (see
+`docs/proxy-libraries.md` in aether-lang). The Class-1 deployment
+shape is:
+
+```
+                     ┌─────────────────────────┐
+client ─────HTTP────▶│ std.http.proxy front │
+                     │                         │
+                     │  routes:                │
+                     │   GET /repos/*/info   ──┼─▶ primary
+                     │   GET *               ──┼─▶ {replica-1, replica-2, …}
+                     │   * (writes)          ──┼─▶ primary
+                     └─────────────────────────┘
+                              │  │  │
+                              ▼  ▼  ▼
+                         primary  replica-1  replica-2
+                           writes  --read-only --read-only
+                           (one)
+```
+
+A small Aether program built on `std.http.proxy.upstream_pool_new`
+configures the pool and rule table. `GET /repos/*/info` always
+routes to the primary because the head_rev it reports gates client
+commits — a replica's slightly stale view here would let stale-
+WC commits slip past R286 CAS. Everything else (logs, cats,
+blames, blobs) goes to whichever replica has lowest current load
+(weighted-RR or least-conns; the proxy lib has both).
+
+**Effort**: one ~150-line `avnproxy/.build.ae` + `main.ae`. No
+changes to avn itself. File against the proxy lib's example
+inventory.
+
+### Step 4 — replica-staleness SLA doc (`replica-staleness-bound.md`)
+
+Once steps 2 + 3 land, formalise the read-staleness contract.
+The expected SLA:
+
+- **Bound**: any rev N committed to the primary becomes visible
+  to a replica's `GET /log` / `/rev/N/info` within
+  `T_wal_checkpoint + T_fs_coherency`. On Linux ext4 with
+  SQLite WAL default checkpoint cadence (1000 pages) and a local-
+  disk replica, that's typically < 10 ms.
+- **Ordering**: per-branch strict prefix of the primary's commit
+  ordering (replicas never observe a later commit before an
+  earlier one). Cross-branch ordering is not guaranteed
+  (consistent with the primary's per-branch serialise-only
+  contract).
+- **What breaks the bound**: NFS / SMB shared storage (file-
+  system-coherency loose); cross-DC replication via async copy
+  (the bound becomes the copy-lag). Both deferred to Class-2 /
+  Class-3.
+
+### Step 5 — workload-signal trigger
+
+Wire `avnserver:metrics` (the existing Prometheus surface in
+`std.http`) to surface the four signals from §"When to flip":
+
+| Metric | Signal it fires |
+|---|---|
+| `avnserver_commit_rate{branch="..."}` | Sustained > 50/s → Class 2 |
+| `avnserver_request_latency_p99{route="GET /log"}` | > 1 s → Class 1 reads |
+| `avnserver_uptime_seconds` post-crash | unavailability → HA gap |
+| `repo_disk_bytes{repo="..."}` | > 50 GB / 100 GB → storage sharding |
+
+A small dashboard JSON + alerting glue. Effort: low. Defer until
+either the proxy is in production or a signal actually starts
+trending.
+
 ## Recommendation
 
-**Do nothing today.** None of the signals are firing. avn-vs-svn
-RSS now tracks; disk O(N²) is the only remaining gap and
-`delta-dir-storage` solves it on a single host.
+**Class-1 step 1 has landed** (the `--read-only` flag); steps 2–5
+are queued in baby-commit shape. None of the workload signals are
+firing yet, so we don't sprint to deploy — but the primitive is
+no longer a paper exercise. When a workload surfaces (read p99
+creeping past 1 s on a busy mirror; HA pressure; bench commit
+rate brushing the per-branch ceiling), the Class-1 → Class-2 →
+Class-3 ladder is the design language we already share, and the
+first rung is in code.
 
-**File and remember.** Keep this doc current so when a workload
-surfaces, the Class-1 / Class-2 / Class-3 ladder is the design
-language we already share. The "two-stage migration" trap (jumping
-straight from one-host to Piper-shape without the Class 1 / Class 2
-intermediate) is the failure mode this doc is meant to prevent.
+**File and remember.** Keep this doc current. The "two-stage
+migration" trap (jumping straight from one-host to Piper-shape
+without the Class 1 / Class 2 intermediate) is the failure mode
+this doc is meant to prevent.
 
 ## Open follow-up docs to write
 
@@ -230,6 +372,5 @@ intermediate) is the failure mode this doc is meant to prevent.
   exact synchronous-quorum needs (branch head update, ACL change,
   merge-ledger insert) so we know what shape of consensus library
   to require.
-- `replica-staleness-bound.md` — for Class 1, formalise the SLA on
-  read staleness (what's the contract — eventually-consistent
-  with bound? strict prefix of writes?).
+- `replica-staleness-bound.md` — for Class 1, formalise the SLA
+  on read staleness (see Step 4 above for the expected contract).

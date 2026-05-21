@@ -22,6 +22,7 @@ import std.list
 import std.lzf
 import std.map
 import std.os
+import std.os (os_getenv)
 import ffi.openssl
 import util
 import repos
@@ -1519,6 +1520,24 @@ svnserver_dispatch(req: ptr, res: ptr, _user_data: ptr) {
     // so prepend one.
     tail = string.concat("/", after_repo)
 
+    // Class-1 horizontal-scaling: --read-only replicas reject every
+    // write method up-front (POST / PUT / DELETE). Reads (GET / HEAD)
+    // pass through. AVN_READ_ONLY is set by serve_opts() when the
+    // --read-only flag is on. The env-read cost is in the noise vs.
+    // dispatch's other work; no need for a module-level cache.
+    if string.equals(os_getenv("AVN_READ_ONLY"), "1") == 1 {
+        is_write_ = 0
+        if string.equals(method, "POST")   == 1 { is_write_ = 1 }
+        if string.equals(method, "PUT")    == 1 { is_write_ = 1 }
+        if string.equals(method, "DELETE") == 1 { is_write_ = 1 }
+        if is_write_ == 1 {
+            http.response_set_header(res, "Allow", "GET, HEAD")
+            svnserver_respond_error(res, 405,
+                "server is read-only (--read-only); route writes to the write primary")
+            return
+        }
+    }
+
     if string.equals(method, "POST") == 1 {
         if string.equals(tail, "/commit") == 1 {
             handler_commit(req, res)
@@ -1687,6 +1706,18 @@ no_compress(_ctx: ptr, on: int) {
     }
 }
 
+// read_only(1) gates the server to read-only mode (Class-1 horizontal-
+// scaling primitive — see horizontal-scaling-possibilities.md). All
+// write methods (POST / PUT / DELETE) return 405 Method Not Allowed
+// at the dispatcher before reaching any handler. Used to run replica
+// instances that share storage with the primary write server but
+// only serve GETs (info / log / cat / blame / ls / rev/*).
+read_only(_ctx: ptr, on: int) {
+    if on == 1 {
+        _e = map.put(_ctx, "read_only", "1")
+    }
+}
+
 
 // --- workhorse ----------------------------------------------------------
 
@@ -1734,6 +1765,14 @@ serve_opts(opts: ptr) -> int {
     if map.has(opts, "no_compress") == 1 {
         nc, _ = map.get(opts, "no_compress")
         if string.equals(nc, "1") == 1 { os.setenv("AVN_NO_COMPRESS", "1") }
+    }
+
+    // AVN_READ_ONLY is read by svnserver_dispatch on every request
+    // (the env-read cost is in the noise vs. the rest of dispatch).
+    // Same env-var-as-flag-flow shape as AVN_NO_COMPRESS.
+    if map.has(opts, "read_only") == 1 {
+        ro, _ = map.get(opts, "read_only")
+        if string.equals(ro, "1") == 1 { os.setenv("AVN_READ_ONLY", "1") }
     }
 
     port_n = 8080

@@ -41,12 +41,13 @@ extern port(opts: ptr, n: int)
 extern superuser_token(opts: ptr, t: string)
 extern host(opts: ptr, addr: string)
 extern no_compress(opts: ptr, on: int)
+extern read_only(opts: ptr, on: int)
 extern serve_opts(opts: ptr) -> int
 
 main() {
     argc = aether_args_count()
     if argc < 3 {
-        println("usage: avnserver <repo-name> <repo-path> [port] [--superuser-token TOKEN] [--host ADDR] [--no-compress]")
+        println("usage: avnserver <repo-name> <repo-path> [port] [--superuser-token TOKEN] [--host ADDR] [--no-compress] [--read-only]")
         exit(2)
     }
 
@@ -79,6 +80,9 @@ main() {
         }
         if string.equals(a, "--no-compress") == 1 {
             no_compress(opts, 1)
+        }
+        if string.equals(a, "--read-only") == 1 {
+            read_only(opts, 1)
         }
         i = i + 1
     }

@@ -1,0 +1,110 @@
+// Driver test for the --read-only avnserver flag (Class-1
+// horizontal-scaling primitive — see
+// horizontal-scaling-possibilities.md). The fixture spawns an
+// avnserver instance with `--read-only`; the test confirms reads
+// pass and writes return 405 with the documented response shape.
+
+import contrib.aeocha
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+argv_new() -> { return list_new() }
+argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
+
+sh(cmd: string) -> {
+    argv = argv_new()
+    argv_push(argv, "-c")
+    argv_push(argv, cmd)
+    out, status, err = os.run_capture("/bin/bash", argv, null)
+    return out, status, err
+}
+
+main() {
+    fw = aeocha.init()
+    port = os_getenv("TEST_RO_PORT")
+    base = string.concat("http://127.0.0.1:", string.concat(port, "/repos/demo"))
+
+    // Pre-build the curl probes so each closure captures only the
+    // string command (closure-typer outer-scope int+string capture
+    // bug — see avn LLM.md).
+    get_info_cmd = "curl -s -o /dev/null -w '%{http_code}' "
+    get_info_cmd = string.concat(get_info_cmd, base)
+    get_info_cmd = string.concat(get_info_cmd, "/info")
+
+    get_cat_cmd = "curl -s -o /dev/null -w '%{http_code}' "
+    get_cat_cmd = string.concat(get_cat_cmd, base)
+    get_cat_cmd = string.concat(get_cat_cmd, "/rev/3/cat/README")
+
+    post_commit_cmd = "curl -s -o /tmp/avn_ro_commit_body -w '%{http_code}' "
+    post_commit_cmd = string.concat(post_commit_cmd,
+        "-X POST -H 'Content-Type: application/json' --data '{}' ")
+    post_commit_cmd = string.concat(post_commit_cmd, base)
+    post_commit_cmd = string.concat(post_commit_cmd, "/commit")
+
+    cat_commit_body = "cat /tmp/avn_ro_commit_body"
+
+    put_path_cmd = "curl -s -o /dev/null -w '%{http_code}' "
+    put_path_cmd = string.concat(put_path_cmd, "-X PUT -d 'hi' ")
+    put_path_cmd = string.concat(put_path_cmd, base)
+    put_path_cmd = string.concat(put_path_cmd, "/path/test.txt")
+
+    del_path_cmd = "curl -s -o /dev/null -w '%{http_code}' "
+    del_path_cmd = string.concat(del_path_cmd, "-X DELETE ")
+    del_path_cmd = string.concat(del_path_cmd, base)
+    del_path_cmd = string.concat(del_path_cmd, "/path/README")
+
+    allow_header_cmd = "curl -s -o /dev/null -D - -X POST "
+    allow_header_cmd = string.concat(allow_header_cmd, base)
+    allow_header_cmd = string.concat(allow_header_cmd, "/commit | grep -i '^allow:'")
+
+    aeocha.describe(fw, "avnserver --read-only: writes reject, reads pass") {
+
+        aeocha.it("GET /info returns 200 (read passes)") callback {
+            out, _, _ = sh(get_info_cmd)
+            aeocha.expect_stdout_contains(fw, out, "200",
+                "GET /info exits 200")
+        }
+
+        aeocha.it("GET /rev/3/cat/README returns 200 (read passes)") callback {
+            out, _, _ = sh(get_cat_cmd)
+            aeocha.expect_stdout_contains(fw, out, "200",
+                "GET /rev/3/cat/README exits 200")
+        }
+
+        aeocha.it("POST /commit returns 405 (write rejected)") callback {
+            out, _, _ = sh(post_commit_cmd)
+            aeocha.expect_stdout_contains(fw, out, "405",
+                "POST /commit exits 405")
+        }
+
+        aeocha.it("POST /commit response body names 'read-only'") callback {
+            out, _, _ = sh(cat_commit_body)
+            aeocha.expect_stdout_contains(fw, out, "read-only",
+                "405 body mentions read-only mode")
+        }
+
+        aeocha.it("PUT /path/test.txt returns 405 (write rejected)") callback {
+            out, _, _ = sh(put_path_cmd)
+            aeocha.expect_stdout_contains(fw, out, "405",
+                "PUT /path/... exits 405")
+        }
+
+        aeocha.it("DELETE /path/README returns 405 (write rejected)") callback {
+            out, _, _ = sh(del_path_cmd)
+            aeocha.expect_stdout_contains(fw, out, "405",
+                "DELETE /path/... exits 405")
+        }
+
+        aeocha.it("405 response carries Allow: GET, HEAD") callback {
+            out, _, _ = sh(allow_header_cmd)
+            aeocha.expect_stdout_contains(fw, out, "GET",
+                "Allow header advertises GET")
+        }
+    }
+
+    aeocha.run_summary(fw)
+}
