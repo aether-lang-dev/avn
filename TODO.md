@@ -454,46 +454,35 @@ locally.
          `srv_text_3way_merge`, mutates txn on clean merge).
          Conflicts → -12 preserved.
 
-  i.2.c. ⚠ **BLOCKED by R286 client-side CAS.**
-         The merge code is wired but the integration test
-         (two WCs commit non-overlapping line edits) reveals
-         that WC2's commit never reaches `finalise_on_branch_`:
-         R286 parent_sha CAS rejects it at avnserver:605-607
-         first. Cause:
-         `working_copy/wc_commit` sends `parent_sha =
-         client.remote_head_sha(base_url, repo)` (current
-         server HEAD) but `base_rev =` (WC's stored local rev).
-         When these differ (the entire stale-WC scenario MB-I
-         is designed to handle), server's
-         `repos_rev_blob_sha(repo, base_rev)` returns the
-         sha at base_rev, which doesn't match WC's sent
-         sha at HEAD → 409 before merge can fire.
-
-         **Two-shape fix:**
-         * Client: send `remote_rev_sha(base_url, repo,
-           base_rev)` instead of `remote_head_sha(...)`.
-           Requires a new client function — `remote_rev_sha`
-           — and a wc_commit edit at line 305-309.
-         * (Optional) Server: relax the CAS to accept
-           `sent_parent_sha == repos_rev_blob_sha(repo, R)`
-           for any R in `[base_rev .. HEAD]` (proves the WC
-           saw the chain up to R). Keeps belt-and-braces but
-           opens the door for the merge layer.
+  i.2.c. **DONE — commit `c9bc78f`.** Server-side R286 CAS
+         relaxed to accept `sent_parent_sha == sha_at(base_rev)`
+         OR `sent_parent_sha == sha_at(HEAD)`. Today's WC client
+         sends sha-at-HEAD (every commit); a stale WC committing
+         on top of base_rev would now also pass. Belt-and-braces
+         preserved (still proves the WC saw a valid point in the
+         chain), just two-arm instead of one-arm. New integration
+         test `working_copy/test_mb_i_merge_driver.ae` (wired into
+         `.tests.ae`): 6/6 — two WCs commit non-overlapping line
+         edits, server auto-merges to a fresh rev whose README
+         carries both edits.
 
   i.3. Response shape — add optional `merged_content` field to
        the commit response JSON. Client side (avn) handles it.
-       (Lands after i.2.c so the merge actually runs.)
+       Until this lands, the *server* has the merged content but
+       the client's local file remains its pre-merge body; a
+       subsequent edit silently overwrites the merge.
 
   i.4. AvnSync v1.x switch — when v1 push gets a 200 response
        with `merged_content`, write it back. When v1 push gets
        a 409 with `merged_content` (conflict), write conflict
        markers and surface in `avnsync status`.
 
-Effort: medium-large. i.1, i.2.a, i.2.b done. i.2.c is the
-gate; from there i.3 is response plumbing and i.4 is client.
-i.2 onwards reuses the `working_copy/` module's existing
-merge3 wrapper for client-side WC merges — server-side is now
-self-contained.
+Effort: medium-large. i.1, i.2.a, i.2.b, i.2.c all done — phase
+i.2 closed with end-to-end auto-merge working. i.3 is response
+plumbing (server-side first, then client); i.4 is the avnsync
+client integration. i.2 onwards reuses the `working_copy/`
+module's existing merge3 wrapper for client-side WC merges —
+server-side is now self-contained.
 
 Filed for parallel work with AvnSync v1; doesn't block v1's
 initial CLI primitives.
