@@ -87,18 +87,43 @@ the D-branch is the blocker.
 
 - **Step 1** ✅ landed in `7457640`. Format support clean. R/Z
   fallback path tested. D-branch code present but dormant.
-- **Step 2** ⚠ partial: reproducer test landed, integration tests
-  for the D-rep round-trip / chain / missing-base are coded but
-  fail until the upstream blocker clears. Standalone-only.
+- **Step 2** ⚠ partial: reproducer test landed, integration
+  tests for the D-rep round-trip / chain / missing-base remain
+  failing. Standalone-only.
 - **Step 3** ⏸ on hold. `rebuild_dir` wiring would activate the
-  D-branch, which would mean every D-rep read returns "" — i.e.
-  data loss for any directory written as a delta. Cannot land.
+  D-branch — tests 1-3 still fail on the disk round-trip even
+  with A3's @aether opt-in (commit `80131d4`), so the wiring
+  would still produce data-loss for any directory written as a
+  delta. Cannot land yet.
 
-### When the blocker clears
+### Progress 2026-05-21
 
-Re-run `aeb repo_storage/.tests-rep_delta.ae` — tests 1, 2, 3
-should pass without code changes. Then add the file to
-`.tests.ae`'s aggregator and proceed to step 3.
+A3 (binary-string extern boundary) — upstream-resolved via the
+per-param `@aether string` annotation. Adopted in commit
+`80131d4`:
+
+  - Test 0 (in-memory xdelta+svndiff cross-module pair) PASSES.
+    Cross-module svndiff_decode_apply now preserves binary
+    content through the AetherString header.
+  - Test 1-3 (disk round-trip through the D-rep envelope) STILL
+    FAIL. The corruption lives elsewhere in the
+    encode→write→read→decode chain — not the cross-module
+    boundary that A3 covered.
+
+While here, surfaced a long-standing test-design bug:
+`svndiff_decode_apply` returns `(decoded_bytes, status)` where
+status=1 = success. The old test was asserting `out_len == b2_len`
+(comparing status to length) and always failing regardless of
+binary correctness. Fixed in `80131d4` to check both
+status==1 AND `string.length(out)==b2_len`.
+
+### When the remaining blocker clears
+
+Next: diagnose what's still wrong with the on-disk round-trip.
+Likely candidates: util.concat / fs.write_binary on the encoded
+body, rep_read_decoded's payload slicing, rep_read_blob's
+recursive base lookup. Add a smaller-scoped reproducer that
+isolates encode→write→read (no recursion) to narrow.
 
 ### Hypothetical follow-ons (deferred — file when one becomes load-bearing)
 
