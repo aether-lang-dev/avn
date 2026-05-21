@@ -46,6 +46,15 @@ extern os_getpid_raw() -> int
 extern dir_exists(path: string) -> int
 extern system(cmd: string) -> int
 
+// A3 fix opt-in (aether 0.116.0): @aether-annotated externs for the
+// delta primitives. The bare `delta.svndiff_decode_apply` namespace
+// call goes through Aether's default per-param unwrap which
+// strlen-truncates binary diff/source buffers at the first NUL.
+extern svndiff_decode_apply(diff: @aether string, diff_len: int,
+                            source: @aether string, source_len: int) -> (string, int)
+extern xdelta_compute(base: @aether string, base_len: int,
+                      data: @aether string, data_len: int) -> (string, int)
+
 rmtree(path: string) { system("rm -rf '${path}'"); return 0 }
 
 expect_int(label: string, got: int, want: int) {
@@ -283,12 +292,17 @@ test_inmemory_pair_() {
     b2 = base_v2_(b1)
     b1_len = string.length(b1)
     b2_len = string.length(b2)
-    diff, diff_len = delta.xdelta_compute(b1, b1_len, b2, b2_len)
+    diff, diff_len = xdelta_compute(b1, b1_len, b2, b2_len)
     fails = fails + expect_ne("im: diff_len > 0", diff_len, 0)
     println("[im-debug] diff_len=${diff_len} byte0=${string.char_at(diff, 0)} byte4=${string.char_at(diff, 4)}")
-    out, out_len = delta.svndiff_decode_apply(diff, diff_len, b1, b1_len)
-    println("[im-debug] out_len=${out_len} want=${b2_len}")
-    fails = fails + expect_int("im: out_len == b2_len", out_len, b2_len)
+    out, out_len = svndiff_decode_apply(diff, diff_len, b1, b1_len)
+    out_str_len = string.length(out)
+    println("[im-debug] status=${out_len} string.length(out)=${out_str_len} want=${b2_len}")
+    // svndiff_decode_apply returns (decoded_bytes, status) where
+    // status=1 means success. Check both the status AND the
+    // string.length of the output (which should match b2_len).
+    fails = fails + expect_int("im: svndiff status == 1", out_len, 1)
+    fails = fails + expect_int("im: string.length(out) == b2_len", out_str_len, b2_len)
     fails = fails + expect_str("im: out == b2", out, b2)
     return fails
 }
