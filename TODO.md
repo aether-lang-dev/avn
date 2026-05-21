@@ -436,19 +436,61 @@ locally.
        and got dropped from the lib's type-info surface.
        `srv_text_3way_merge` is the workaround.
 
-  i.2. Detection logic in `commit_from_body` — if parent_sha is
-       behind HEAD on any path being committed, route to the
-       merge path.
+  i.2.a. **DONE — commit `22659e1`.** Refactor
+         `check_txn_out_of_date_` → `collect_drifted_paths_`.
+         Returns a list of drifted path strings (caller frees);
+         empty = no drift. Existing call site keeps today's
+         `> 0 → -12` behaviour. Same coverage (50/50 + 12/12 +
+         8/8) passes unchanged.
+
+  i.2.b. **DONE — commit `55ff6db`.** Wire the per-drifted-path
+         merge driver into `finalise_on_branch_`. New helpers:
+         `txn_edit_set_content_` (list_set + int_vec_set
+         mutator; latter is a util commit `c770af0`),
+         `txn_find_slot_` (linear-scan lookup),
+         `merge_drifted_paths_` (the driver — fetches BASE
+         via `extern repos_cat`, OURS from the txn slot,
+         THEIRS via repos_cat at HEAD, calls
+         `srv_text_3way_merge`, mutates txn on clean merge).
+         Conflicts → -12 preserved.
+
+  i.2.c. ⚠ **BLOCKED by R286 client-side CAS.**
+         The merge code is wired but the integration test
+         (two WCs commit non-overlapping line edits) reveals
+         that WC2's commit never reaches `finalise_on_branch_`:
+         R286 parent_sha CAS rejects it at avnserver:605-607
+         first. Cause:
+         `working_copy/wc_commit` sends `parent_sha =
+         client.remote_head_sha(base_url, repo)` (current
+         server HEAD) but `base_rev =` (WC's stored local rev).
+         When these differ (the entire stale-WC scenario MB-I
+         is designed to handle), server's
+         `repos_rev_blob_sha(repo, base_rev)` returns the
+         sha at base_rev, which doesn't match WC's sent
+         sha at HEAD → 409 before merge can fire.
+
+         **Two-shape fix:**
+         * Client: send `remote_rev_sha(base_url, repo,
+           base_rev)` instead of `remote_head_sha(...)`.
+           Requires a new client function — `remote_rev_sha`
+           — and a wc_commit edit at line 305-309.
+         * (Optional) Server: relax the CAS to accept
+           `sent_parent_sha == repos_rev_blob_sha(repo, R)`
+           for any R in `[base_rev .. HEAD]` (proves the WC
+           saw the chain up to R). Keeps belt-and-braces but
+           opens the door for the merge layer.
 
   i.3. Response shape — add optional `merged_content` field to
        the commit response JSON. Client side (avn) handles it.
+       (Lands after i.2.c so the merge actually runs.)
 
   i.4. AvnSync v1.x switch — when v1 push gets a 200 response
        with `merged_content`, write it back. When v1 push gets
        a 409 with `merged_content` (conflict), write conflict
        markers and surface in `avnsync status`.
 
-Effort: medium-large. i.1 is done; the rest is glue.
+Effort: medium-large. i.1, i.2.a, i.2.b done. i.2.c is the
+gate; from there i.3 is response plumbing and i.4 is client.
 i.2 onwards reuses the `working_copy/` module's existing
 merge3 wrapper for client-side WC merges — server-side is now
 self-contained.
