@@ -485,30 +485,41 @@ v2 GUI come for free** — same paradigm as the existing
 against a running GUI process. Headless via `AETHER_UI_HEADLESS=1`
 for CI.
 
-### What's missing (asks filed against aether-ui, parallel work)
+### Upstream asks landed (2026-05-21)
 
-Both asks filed at `~/scm/AetherThings/aether-ui/` for the
-aether-ui maintainer Claude to pick up in parallel:
+Both asks shipped in aether-ui (phase 1 cross-backend, plus a
+real Linux backend for tray):
 
-- **System tray / status icon** —
-  `aether-ui/system-tray-status-icon-needed.md`. Full proposed
-  DSL (`tray_icon`, `tray_set_tooltip`, `tray_set_menu`,
-  `app_run_headless`), per-platform impl notes (libayatana-
-  appindicator / NSStatusItem / Shell_NotifyIcon), headless +
-  AetherUIDriver surface, phase 1 / phase 2 split.
-- **Desktop notifications** —
-  `aether-ui/desktop-notifications-needed.md`. Full proposed
-  DSL (`notify`, `notify_full` with tag-replace + click
-  callback), per-platform impl notes (libnotify /
-  UNUserNotificationCenter / Toast XML), headless + AetherUIDriver
-  surface, phase 1 / phase 2 split.
+- **System tray / status icon** — phase 1 cross-backend DSL +
+  AetherUIDriver routes (`e0c704d`), then `c9576e1` "linux tray
+  now renders for real" via StatusNotifierItem + DBusMenu over
+  GDBus. DSL surface: `tray_icon` / `tray_set_tooltip` /
+  `tray_set_menu` / `tray_set_icon_for_state` /
+  `tray_set_icon_template` / `tray_seal` / `app_run_headless`.
+  GTK4 path is real on Linux (every modern DE that speaks SNI:
+  GNOME w/ appindicator extension, KDE Plasma, XFCE, Cinnamon,
+  Budgie). Distro-agnostic — only lib dep is GIO (already
+  transitive via GTK4). macOS / Win32 registry-only stubs (TODO
+  for real native via NSStatusItem / Shell_NotifyIcon); the
+  AetherUIDriver routes work on every platform regardless.
+- **Desktop notifications** — phase 1 cross-backend +
+  AetherUIDriver routes (`e0c704d`). DSL surface: `notify(title,
+  body)` / `notify_full(title, body, icon, tag) callback`.
+  Linux backend uses real libnotify when
+  `pkg-config --exists libnotify` (else registry-only). macOS /
+  Win32 registry-only stubs (TODOs for UNUserNotificationCenter
+  / `Windows.UI.Notifications`).
 
-The two filings are deliberately independent — tray-without-
-notifications still works, notifications-without-tray still
-works. Either can land first; AvnSync v2 takes whatever's
-available and queues the other. Lower priority than tray for v2
-shape since the watch-daemon's log file + occasional in-app
-`alert()` covers the common case until system notifications land.
+aether-ui ships an `install.sh` that lands at `/usr/local/`:
+- `/usr/local/share/aether-ui` — pass with `--lib` to aetherc
+  so `import aether_ui` resolves
+- `/usr/local/lib/aether-ui` — pass with `-I` and link the
+  platform sources from there
+- `/usr/local/bin/aether-ui-build <your_app>.ae [out]` —
+  convenience builder
+
+Verified installed in this session. Linux GUI for AvnSync v2
+is now unblocked end-to-end.
 
 ### v2 baby-commit plan (sketch — not committed work yet)
 
@@ -544,7 +555,11 @@ shape since the watch-daemon's log file + occasional in-app
 
 Out-of-scope for v2 (queued for v3 or upstream-asks):
 
-- System tray icon (waiting on aether-ui).
+- macOS / Win32 native tray + notifications. Linux works via
+  aether-ui's real backends; Mac/Win still registry-only. The
+  AetherUIDriver routes work cross-platform so headless tests
+  pass everywhere; native delivery is a follow-up the aether-ui
+  team has on their TODO.
 - Desktop notifications (waiting on aether-ui).
 - Auto-commit-message templating / heuristics.
 - GraphQL-style remote query (covered separately in TODO §Q1-3).
