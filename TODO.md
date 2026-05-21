@@ -529,28 +529,64 @@ commit-or-push lands cleanly with both clients' edits in HEAD;
 the lagging client's local file gets the merged bytes written
 back; the auto-merge is surfaced in the lagging client's stdout.
 
+  i.5. **DONE — commit `3bccb2a`.** Conflict-marker write-back
+       on the 409 path. When the server's 3-way merge produces
+       diff3 conflicts (overlapping line edits), the marker
+       bodies (`<<<<<<< OURS / ======= / >>>>>>> THEIRS`) ride
+       back to the client in the 409 response body. Wire shape:
+
+         server:  KIND_CONFLICT (=14) → handler_commit emits a
+                  JSON body verbatim (skips error_response_json
+                  re-wrap) with status 409.
+
+         response body: `{"error":"...","conflicts":{path:b64,...}}`
+
+         client:  post_commit_for_rev_sha_merged_ extracts
+                  `conflicts` on the 409 path, reuses the
+                  merged_packed slot. Renamed
+                  parse_merged_packed_ →
+                  parse_path_b64_object_(body, field) — one
+                  helper, two field names ("merged" / "conflicts").
+
+         WC:      wc_commit on rev==-12 with non-empty packed
+                  writes markers locally via
+                  wc_apply_merged_packed_, returns new code -5
+                  ("conflict written, resolve").
+
+         avn:     cmd_commit -5 prints
+                  "avn commit: conflict — server's 3-way merge
+                  produced markers in your file(s). resolve the
+                  conflicts in place, then `avn commit` again."
+
+         avnsync: cmd_push_ -12 with conflicts writes markers via
+                  apply_merged_packed_, exits with code 5 and
+                  surfaces "conflict" in stdout.
+
+       Test coverage extended: avnsync:auto_merge 13/13 (was 7/7),
+       working_copy:mb_i_merge 13/13 (was 9/9). Conflict scenarios
+       (overlap-edit line 2 of a file) verify exit code, message,
+       and presence of `<<<<<<<` markers in the local file.
+
+**Effort summary**: MB-I closed completely — i.1, i.2.a/b/c,
+i.3.a/b/c, i.4, i.5 all done. Server-side auto-merge resolves
+non-overlap concurrent edits cleanly; overlapping edits get diff3
+markers written to the client's WC for human resolution.
+
 **Follow-ups (queued, no urgency)**:
-- Conflict-marker write-back: when the server returns 409 with
-  merged_packed carrying diff3 conflict markers (`<<<<<<<` /
-  `=======` / `>>>>>>>`), the client writes them locally and
-  surfaces in `avnsync status` / `avn status` as
-  unresolved-conflict. The plumbing is in place — server's
-  `merge_drifted_paths_` already produces conflict-marker bytes
-  for status=1 outputs; just need to (a) return them from the
-  409 path (today the conflict bytes are discarded — only the
-  conflict count is propagated up) and (b) parse on the client
-  side.
 - Binary-file drift: today's merge attempt runs diff3 on binary
-  paths and produces unusable conflict markers, falling back to
-  -12. A `git`-like content-type sniff would surface "binary
-  conflict" as a distinct status; today it's indistinguishable
-  from a text conflict. Likely-low-priority — the no-merge-on-
-  binary outcome matches what classical SVN does.
+  paths and produces unusable conflict markers. A `git`-like
+  content-type sniff would surface "binary conflict" as a distinct
+  status; today it's indistinguishable from a text conflict.
+  Likely-low-priority — the no-merge-on-binary outcome matches
+  what classical SVN does.
 - A pre-Round-272 vintage `commit_finalise` migration to a
   structured return (vs. signed-int rc) was noted as a TODO; the
-  MB-I work didn't need it (uses txn side-channel) but cleaning
-  it up would let phase i.4 conflict-marker return be a clean
-  tuple bump rather than overloading the success-path msg slot.
+  MB-I work didn't need it (uses txn side-channel + msg-slot
+  overload). Cleanup is cosmetic.
+- `avnsync status` could surface paths with diff3 markers as a
+  distinct status (e.g. `C` for conflict). Today they appear as
+  modified (M). The marker substring (`^<<<<<<< `) is a reliable
+  per-file signal — quick win.
 
 Filed for parallel work with AvnSync v1; doesn't block v1's
 initial CLI primitives.
