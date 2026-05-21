@@ -911,6 +911,78 @@ post_commit_for_rev_sha_(url: string, body: string, expected_status: int) -> (in
     return rev, sha
 }
 
+// MB-I-3.c — same as post_commit_for_rev_sha_ but also packs the
+// `merged` object (when present in the response) into a
+// `<path>\x01<base64_content>\x02...` string so callers can walk
+// each auto-merged path without exposing std.json across module
+// boundaries. Empty string when the server didn't auto-merge.
+post_commit_for_rev_sha_merged_(url: string, body: string,
+                                expected_status: int) -> (int, string, string) {
+    resp = post_commit_(url, body, string.length(body))
+    if resp == null { return 0 - 1, "", "" }
+    status = response_status(resp)
+    if status != expected_status {
+        response_free(resp)
+        if status == 409 { return 0 - 12, "", "" }
+        return 0 - 1, "", ""
+    }
+    body_str = response_body(resp)
+    rev = remote_parse_rev_response(body_str)
+    sha = string.copy(remote_parse_rev_sha_response(body_str))
+    merged_packed = string.copy(parse_merged_packed_(body_str))
+    response_free(resp)
+    return rev, sha, merged_packed
+}
+
+// Walk the `merged` object from a commit response body and pack
+// the (path, base64) pairs into a single string. Format:
+//   <path>\x01<base64>\x02<path>\x01<base64>\x02...
+// Trailing \x02 is included after the last pair for symmetric
+// tokenising on the consumer side. Returns "" when no merged
+// field, or when the field is empty {}.
+parse_merged_packed_(body: string) -> string {
+    if string.length(body) == 0 { return "" }
+    root, jkind, _ = json.parse_strict(body)
+    if jkind != 0 { return "" }
+    jmerged, _ = json.object_get(root, "merged")
+    if jmerged == null { json.free(root); return "" }
+    n = json.object_size(jmerged)
+    if n == 0 { json.free(root); return "" }
+    packed = ""
+    i = 0
+    while i < n {
+        path, val, _ = json.object_entry(jmerged, i)
+        if val != null {
+            b64, verr = json.get_string(val)
+            if string.length(verr) == 0 {
+                packed = string.concat(packed, path)
+                packed = string.concat(packed, "\x01")
+                packed = string.concat(packed, b64)
+                packed = string.concat(packed, "\x02")
+            }
+        }
+        i = i + 1
+    }
+    json.free(root)
+    return packed
+}
+
+// MB-I-3.c public commit entry: returns (new_rev, rev_sha,
+// merged_packed). merged_packed is the path/base64 packed string
+// (see parse_merged_packed_). Empty when no auto-merge happened.
+// wc_commit uses this so it can write the merged bytes back to
+// the WC after a stale-WC commit that the server resolved with
+// a clean 3-way text merge.
+remote_commit_finish_with_merged(cb_ptr: ptr, base_url: string,
+                                 repo_name: string) -> (int, string, string) {
+    if cb_ptr == null { return 0 - 1, "", "" }
+    body_json = remote_commit_build_body(cb_ptr)
+    url = url_commit(base_url, repo_name)
+    new_rev, new_sha, merged_packed = post_commit_for_rev_sha_merged_(url, body_json, 200)
+    free(cb_ptr)
+    return new_rev, new_sha, merged_packed
+}
+
 
 // =============================================================================
 // client/http_client.ae

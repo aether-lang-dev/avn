@@ -124,6 +124,40 @@ main() {
             aeocha.expect_stdout_contains(fw, out, "THIRD",
                 "WC2's line 3 edit present in merged HEAD")
         }
+
+        // MB-I-3.c — WC2's LOCAL README should now match the server
+        // merge (FIRST + line2 + THIRD), not WC2's pre-merge body
+        // (line1 + line2 + THIRD). The wc_commit write-back path
+        // overwrites the local file with the server's merged bytes.
+        aeocha.it("WC2's local README carries WC1's FIRST edit after auto-merge") callback {
+            cat_wc2 = string.concat("cat ", wc2)
+            cat_wc2 = string.concat(cat_wc2, "/README")
+            out, _, _ = sh(cat_wc2)
+            aeocha.expect_stdout_contains(fw, out, "FIRST",
+                "local README has FIRST after server merge write-back")
+        }
+
+        aeocha.it("WC2's local README still carries its own THIRD edit") callback {
+            cat_wc2 = string.concat("cat ", wc2)
+            cat_wc2 = string.concat(cat_wc2, "/README")
+            out, _, _ = sh(cat_wc2)
+            aeocha.expect_stdout_contains(fw, out, "THIRD",
+                "local README preserves WC2's line 3 edit")
+        }
+
+        aeocha.it("WC2's local README no longer contains the pre-merge line1") callback {
+            // The merged content has "FIRST" replacing "line1". If the
+            // write-back works, "line1" should be gone from WC2's
+            // local file. (Use awk so we match a whole line; just
+            // "line1" by substring would also match "FIRST\nline2"…
+            // no wait, "line1" doesn't appear in "FIRST\nline2". A
+            // plain grep is fine.)
+            grep_wc2 = string.concat("grep -c '^line1$' ", wc2)
+            grep_wc2 = string.concat(grep_wc2, "/README || true")
+            out, _, _ = sh(grep_wc2)
+            aeocha.expect_stdout_contains(fw, out, "0",
+                "no `line1` line — write-back replaced it with FIRST")
+        }
     }
 
     aeocha.run_summary(fw)

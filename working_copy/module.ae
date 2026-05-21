@@ -235,6 +235,38 @@ commit_sha_of_file_(wc_root: string, disk: string) -> string {
 // Should this row produce an edit on the RA commit? Returns the
 // role code (1=add-file 2=mkdir 3=delete 0=no-edit). Mirrors the
 // pass-1 classifier; reused by pass-2 for the wc.db reconcile.
+// MB-I-3.c: walk a `<path>\x01<b64>\x02<path>\x01<b64>\x02...` string
+// (produced by client.remote_commit_finish_with_merged) and write
+// each auto-merged file back to the WC.
+//
+// Without this, the WC's local file silently diverges from server
+// HEAD after the server resolves a stale-WC commit by clean 3-way
+// merge. The path is repo-relative; we anchor on wc_root.
+wc_apply_merged_packed_(wc_root: string, packed: string) -> int {
+    n = string.length(packed)
+    if n == 0 { return 0 }
+    written = 0
+    pos = 0
+    while pos < n {
+        end = string.index_of_from(packed, "\x02", pos)
+        if end < 0 { end = n }
+        sep = string.index_of_from(packed, "\x01", pos)
+        if sep < 0 { return written }
+        if sep >= end { return written }
+        rel  = string.substring(packed, pos, sep)
+        b64  = string.substring(packed, sep + 1, end)
+        raw, raw_len, derr = cryptography.base64_decode(b64)
+        if string.length(derr) == 0 {
+            abs_path = "${wc_root}/${rel}"
+            if util.io_write_atomic(abs_path, raw, raw_len) == 0 {
+                written = written + 1
+            }
+        }
+        pos = end + 1
+    }
+    return written
+}
+
 classify_(wc_root: string, rel: string, kind: int, st: int, base_sha: string) -> int {
     if st == 2 { return 3 }
     if st == 1 {
@@ -401,7 +433,10 @@ wc_commit(wc_root: string, author: string, logmsg: string) -> int {
         return 0 - 2
     }
 
-    new_rev = client.remote_commit_finish(cb, base_url, repo)
+    // MB-I-3.c — use the merged-aware finish so we can write back
+    // any auto-merged content the server resolved during a stale-WC
+    // commit. merged_packed is empty when no auto-merge happened.
+    new_rev, _rev_sha, merged_packed = client.remote_commit_finish_with_merged(cb, base_url, repo)
     if new_rev == 0 - 12 {
         // Server rejected with 409 — WC's base_rev predates HEAD and
         // a path conflicts with an intervening commit. Pass -4 up so
@@ -414,6 +449,15 @@ wc_commit(wc_root: string, author: string, logmsg: string) -> int {
         wc_nodelist_free(L)
         wc_db_close(db)
         return 0 - 1
+    }
+
+    // MB-I-3.c — walk the packed `<path>\x01<b64>\x02...` string,
+    // decode each base64 chunk, and overwrite the WC file with the
+    // server's auto-merged content. Without this, the WC's local
+    // file silently diverges from server HEAD after the server
+    // resolved a stale-WC commit by clean 3-way merge.
+    if string.length(merged_packed) > 0 {
+        wc_apply_merged_packed_(wc_root, merged_packed)
     }
 
     // Pass 2: reconcile wc.db with the new base revision. Re-classify
