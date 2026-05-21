@@ -1571,6 +1571,17 @@ cmd_commit(argv_start: int) {
             println("  resolve the conflicts in place, then `avn commit` again.")
             return 1
         }
+        if new_rev == -6 {
+            // MB-I-6 — server detected binary content on at least
+            // one drifted path and could not merge. The local file
+            // is left untouched (no garbage markers written over
+            // binary). User must resolve manually: `avn update` to
+            // pull the server's version, then re-edit, then commit.
+            println("avn commit: binary conflict — server has a different version of one or more files.")
+            println("  your local file(s) were NOT modified. Pull the server's version with")
+            println("  `avn update` (or a sidecar copy) and merge by hand.")
+            return 1
+        }
         if new_rev < 0 {
             println("avn commit: failed")
             return 1

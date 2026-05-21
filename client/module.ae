@@ -911,37 +911,66 @@ post_commit_for_rev_sha_(url: string, body: string, expected_status: int) -> (in
     return rev, sha
 }
 
-// MB-I-3.c — same as post_commit_for_rev_sha_ but also packs the
-// `merged` object (when present in the response) into a
-// `<path>\x01<base64_content>\x02...` string so callers can walk
-// each auto-merged path without exposing std.json across module
-// boundaries. Empty string when the server didn't auto-merge.
+// MB-I-3.c / -5.b / -6 — same as post_commit_for_rev_sha_ but
+// also extracts:
+//   - the `merged` object on 200 (clean auto-merge → path→b64)
+//   - the `conflicts` object on 409 (text conflict markers →
+//     path→b64; reuses the merged_packed slot — callers
+//     distinguish via rev == -12)
+//   - the `binary_conflicts` array on 409 (paths where merge was
+//     skipped because content is binary; no content payload)
+// Returned as (rev, sha, merged_packed, binary_packed).
 post_commit_for_rev_sha_merged_(url: string, body: string,
-                                expected_status: int) -> (int, string, string) {
+                                expected_status: int) -> (int, string, string, string) {
     resp = post_commit_(url, body, string.length(body))
-    if resp == null { return 0 - 1, "", "" }
+    if resp == null { return 0 - 1, "", "", "" }
     status = response_status(resp)
     if status != expected_status {
         if status == 409 {
-            // MB-I-5.b: 409 may carry a JSON body with a `conflicts`
-            // object (path→base64 of diff3-marker bodies) when the
-            // server's auto-merge produced conflicts. Reuse the
-            // merged_packed slot for it — callers distinguish via
-            // rev == -12 (vs the clean-merge success path).
             body_str = response_body(resp)
             conflict_packed = string.copy(parse_path_b64_object_(body_str, "conflicts"))
+            binary_packed   = string.copy(parse_string_array_(body_str, "binary_conflicts"))
             response_free(resp)
-            return 0 - 12, "", conflict_packed
+            return 0 - 12, "", conflict_packed, binary_packed
         }
         response_free(resp)
-        return 0 - 1, "", ""
+        return 0 - 1, "", "", ""
     }
     body_str = response_body(resp)
     rev = remote_parse_rev_response(body_str)
     sha = string.copy(remote_parse_rev_sha_response(body_str))
     merged_packed = string.copy(parse_path_b64_object_(body_str, "merged"))
     response_free(resp)
-    return rev, sha, merged_packed
+    return rev, sha, merged_packed, ""
+}
+
+// MB-I-6 — walk a named JSON string-array field (path list, no
+// content) and pack the entries into `<path>\x02<path>\x02...`.
+// Empty when the field is absent or empty []. Symmetric tokenising
+// with parse_path_b64_object_'s output for shared consumer code.
+parse_string_array_(body: string, field: string) -> string {
+    if string.length(body) == 0 { return "" }
+    root, jkind, _ = json.parse_strict(body)
+    if jkind != 0 { return "" }
+    jarr, _ = json.object_get(root, field)
+    if jarr == null { json.free(root); return "" }
+    n = json.array_size(jarr)
+    if n == 0 { json.free(root); return "" }
+    packed = ""
+    i = 0
+    while i < n {
+        item, _ = json.array_get(jarr, i)
+        if item != null {
+            s, serr = json.get_string(item)
+            if string.length(serr) == 0 {
+                packed = string.concat(packed, s)
+                packed = string.concat(packed, "\x02")
+            }
+        }
+        i = i + 1
+    }
+    json.free(root)
+    return packed
 }
 
 // Walk the named JSON-object field from a commit response body
@@ -986,13 +1015,14 @@ parse_path_b64_object_(body: string, field: string) -> string {
 // the WC after a stale-WC commit that the server resolved with
 // a clean 3-way text merge.
 remote_commit_finish_with_merged(cb_ptr: ptr, base_url: string,
-                                 repo_name: string) -> (int, string, string) {
-    if cb_ptr == null { return 0 - 1, "", "" }
+                                 repo_name: string) -> (int, string, string, string) {
+    if cb_ptr == null { return 0 - 1, "", "", "" }
     body_json = remote_commit_build_body(cb_ptr)
     url = url_commit(base_url, repo_name)
-    new_rev, new_sha, merged_packed = post_commit_for_rev_sha_merged_(url, body_json, 200)
+    new_rev, new_sha, merged_packed, binary_packed =
+        post_commit_for_rev_sha_merged_(url, body_json, 200)
     free(cb_ptr)
-    return new_rev, new_sha, merged_packed
+    return new_rev, new_sha, merged_packed, binary_packed
 }
 
 

@@ -528,6 +528,25 @@ build_path_b64_json_(txn: ptr, paths_list: ptr) -> string {
     return out
 }
 
+// MB-I-6 helper: emit a JSON string array of paths (no content
+// payload). Empty list → "[]". Used for the binary-conflict slot
+// on the 409 response.
+build_path_array_json_(paths_list: ptr) -> string {
+    if paths_list == null { return "[]" }
+    n = list_size(paths_list)
+    if n == 0 { return "[]" }
+    out = "["
+    i = 0
+    while i < n {
+        path = list_get_raw(paths_list, i)
+        if i > 0 { out = string.concat(out, ",") }
+        out = string.concat(out, json_escape_string(path))
+        i = i + 1
+    }
+    out = string.concat(out, "]")
+    return out
+}
+
 
 
 // Round 274 / Phase 2.1 — merge metadata setters.
@@ -982,11 +1001,18 @@ commit_from_body(req: ptr, res: ptr, repo: string) -> (int, int, string) {
     //   conflict_json_ — diff3-marker bodies (409 path)
     merged_json_   = "{}"
     conflict_json_ = "{}"
+    // MB-I-6: also a string-array of binary-conflict paths (paths
+    // where drift was detected but diff3 wasn't run because at
+    // least one of BASE / OURS / THEIRS contains a NUL byte in the
+    // first 8 KB). No content payload — the client surfaces them
+    // as "binary conflict, local file unchanged".
+    binary_conflicts_json_ = "[]"
     if new_rev >= 1 {
         merged_json_ = build_path_b64_json_(txn, repo_storage.txn_merged_paths(txn))
     }
     if new_rev == 0 - 12 {
-        conflict_json_ = build_path_b64_json_(txn, repo_storage.txn_conflict_paths(txn))
+        conflict_json_         = build_path_b64_json_(txn, repo_storage.txn_conflict_paths(txn))
+        binary_conflicts_json_ = build_path_array_json_(repo_storage.txn_binary_conflict_paths(txn))
     }
 
     repo_storage.txn_free(txn)
@@ -996,13 +1022,20 @@ commit_from_body(req: ptr, res: ptr, repo: string) -> (int, int, string) {
     // R288 round). -12 is out-of-date; anything else negative is a
     // generic internal failure.
     if new_rev == 0 - 12 {
-        // MB-I-5.a: if the server resolved-with-conflicts, splice
-        // the conflict-marker bodies into the 409 response via the
-        // KIND_CONFLICT path. Empty object {} falls through to the
-        // plain "out of date" wire shape today's clients expect.
-        if string.equals(conflict_json_, "{}") == 0 {
-            body_409_ = "{\"error\":\"out of date — auto-merge produced conflicts; markers in response body\",\"conflicts\":"
+        // MB-I-5.a / -6: if the server resolved-with-conflicts or
+        // detected binary-conflict paths, splice both into the
+        // 409 response via the KIND_CONFLICT path. When both are
+        // empty / [] we fall through to the plain "out of date"
+        // wire shape today's clients expect.
+        has_text_conflicts_ = 0
+        has_binary_conflicts_ = 0
+        if string.equals(conflict_json_, "{}") == 0 { has_text_conflicts_ = 1 }
+        if string.equals(binary_conflicts_json_, "[]") == 0 { has_binary_conflicts_ = 1 }
+        if has_text_conflicts_ + has_binary_conflicts_ > 0 {
+            body_409_ = "{\"error\":\"out of date — auto-merge produced conflicts; see conflicts / binary_conflicts in response body\",\"conflicts\":"
             body_409_ = string.concat(body_409_, conflict_json_)
+            body_409_ = string.concat(body_409_, ",\"binary_conflicts\":")
+            body_409_ = string.concat(body_409_, binary_conflicts_json_)
             body_409_ = string.concat(body_409_, "}")
             return -1, KIND_CONFLICT, body_409_
         }

@@ -3498,20 +3498,31 @@ struct Txn {
     // merged content back to its WC.
     merged_paths: ptr
     // MB-I-5.a: paths whose 3-way merge produced diff3 conflicts.
-    // Marker bytes (<<<<<<< OURS / ======= / >>>>>>> THEIRS) are
-    // written into the matching txn slot by merge_drifted_paths_;
+    // Marker bytes (`<<<<<<< OURS` / `=======` / `>>>>>>> THEIRS`)
+    // are written into the matching txn slot by merge_drifted_paths_;
     // commit_from_body walks this list on the -12 path and emits
     // the marker content in the 409 response body so the client
     // can write the markers to its WC for human resolution.
     conflict_paths: ptr
+    // MB-I-6: paths where drift was detected but diff3 wasn't run
+    // because at least one of BASE / OURS / THEIRS is binary
+    // content (NUL byte in the first 8 KB). Running diff3 on
+    // binary produces garbage marker bytes that, if written to the
+    // client's WC, would corrupt the local file. We track the
+    // binary-conflict paths separately and emit them as a JSON
+    // string array (no content) on the 409 path; the client
+    // surfaces them as "binary conflict, local file unchanged"
+    // and leaves the on-disk content alone.
+    binary_conflict_paths: ptr
 }
 
 txn_new(base_rev: int) -> ptr {
-    // 128 bytes covers the 13-field struct (1 int + 11 ptr/string +
+    // 136 bytes covers the 14-field struct (1 int + 12 ptr/string +
     // 1 int + padding) on 64-bit. Pre-Round-272 alloc was 64 (7
     // fields); Round 272 bumped to 96; MB-I-3.a bumped to 120;
-    // MB-I-5.a bumped to 128 (conflict_paths added).
-    raw = malloc(128)
+    // MB-I-5.a bumped to 128; MB-I-6 bumped to 136
+    // (binary_conflict_paths added).
+    raw = malloc(136)
     if raw == null { return null }
     t = raw as *Txn
     t.base_rev     = base_rev
@@ -3525,8 +3536,9 @@ txn_new(base_rev: int) -> ptr {
     t.merge_source_branch = ""
     t.merge_source_revs   = list_new()
     t.merge_verb          = MERGE_VERB_APPLIED
-    t.merged_paths        = list_new()
-    t.conflict_paths      = list_new()
+    t.merged_paths            = list_new()
+    t.conflict_paths          = list_new()
+    t.binary_conflict_paths   = list_new()
     return raw
 }
 
@@ -3542,6 +3554,7 @@ txn_free(t_ptr: ptr) {
     list_free(t.merge_source_revs)
     list_free(t.merged_paths)
     list_free(t.conflict_paths)
+    list_free(t.binary_conflict_paths)
     free(t_ptr)
     return
 }
@@ -3719,10 +3732,38 @@ merge_drifted_paths_(repo: string, txn: ptr, drifted: ptr,
         theirs = repos_cat(repo, head_rev, path)
         ours     = txn_edit_content_data(txn, slot)
         ours_len = txn_edit_content_len(txn, slot)
+        base_len_   = string.length(base)
+        theirs_len_ = string.length(theirs)
+        // MB-I-6: skip diff3 on binary content. Running it against
+        // an image / PDF / zip / etc. produces marker-bytes
+        // interspersed with binary, which is garbage; writing that
+        // to the client's WC would corrupt the file. Track binary-
+        // conflict paths separately and skip the merge attempt.
+        if is_binary_(base, base_len_) == 1 {
+            t_ = txn as *Txn
+            list_add_raw(t_.binary_conflict_paths, path)
+            conflicts = conflicts + 1
+            i = i + 1
+            continue
+        }
+        if is_binary_(ours, ours_len) == 1 {
+            t_ = txn as *Txn
+            list_add_raw(t_.binary_conflict_paths, path)
+            conflicts = conflicts + 1
+            i = i + 1
+            continue
+        }
+        if is_binary_(theirs, theirs_len_) == 1 {
+            t_ = txn as *Txn
+            list_add_raw(t_.binary_conflict_paths, path)
+            conflicts = conflicts + 1
+            i = i + 1
+            continue
+        }
         merged, status = srv_text_3way_merge(
-            base,   string.length(base),
+            base,   base_len_,
             ours,   ours_len,
-            theirs, string.length(theirs))
+            theirs, theirs_len_)
         if status == 0 {
             txn_edit_set_content_(txn, slot, merged, string.length(merged))
             t_ = txn as *Txn
@@ -3750,6 +3791,27 @@ merge_drifted_paths_(repo: string, txn: ptr, drifted: ptr,
     return conflicts
 }
 
+// MB-I-6: binary-content heuristic. Matches git's rule —
+// presence of a NUL byte in the first 8 KB marks the buffer as
+// binary. Tunable: text-format files that genuinely contain NUL
+// (BOMs, UTF-16) get treated as binary; real text with NUL would
+// have already broken every text tool. The 8 KB cap bounds the
+// scan on huge text files (the LRU of `git diff` behaviour).
+//
+// Caller passes the explicit length so we don't depend on
+// AetherString magic for the upper bound — the input may be a
+// borrowed pointer with NUL in its first byte but length 12.
+is_binary_(s: string, len: int) -> int {
+    n = len
+    if n > 8192 { n = 8192 }
+    i = 0
+    while i < n {
+        if string.char_at(s, i) == 0 { return 1 }
+        i = i + 1
+    }
+    return 0
+}
+
 // MB-I-3.a accessor: paths that got auto-merged during this txn's
 // commit_finalise. The merged bytes live in `t.contents` at the
 // corresponding slot — look up via txn_find_slot_ then
@@ -3769,6 +3831,17 @@ txn_conflict_paths(t_ptr: ptr) -> ptr {
     if t_ptr == null { return null }
     t = t_ptr as *Txn
     return t.conflict_paths
+}
+
+// MB-I-6 accessor: paths where drift was detected but diff3 wasn't
+// run because at least one of BASE / OURS / THEIRS is binary. No
+// content payload — commit_from_body emits these as a JSON string
+// array on the 409 path; the client surfaces "binary conflict;
+// local file unchanged" and leaves the WC alone.
+txn_binary_conflict_paths(t_ptr: ptr) -> ptr {
+    if t_ptr == null { return null }
+    t = t_ptr as *Txn
+    return t.binary_conflict_paths
 }
 
 // ---- Merge metadata (Round 272 / Phase 1.3) -----------------------------

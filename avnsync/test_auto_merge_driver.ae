@@ -244,5 +244,119 @@ main() {
         }
     }
 
+    // === MB-I-6: binary-conflict path. Same two-sync-dir shape
+    // but the file contains a NUL byte — diff3 would produce
+    // garbage marker bytes interleaved with binary content. Server
+    // detects "binary" via NUL-in-first-8KB and returns 409 with
+    // `binary_conflicts`; client surfaces "binary conflict" and
+    // leaves the on-disk file untouched.
+    dirE = "/tmp/avnsync_amerge_E"
+    dirF = "/tmp/avnsync_amerge_F"
+    sh_("rm -rf /tmp/avnsync_amerge_E /tmp/avnsync_amerge_F")
+
+    // Both dirs init at HEAD. E writes a binary file (NUL byte at
+    // position 3), pushes. F pulls so both see BIN.
+    prep3 = "set -e; "
+    prep3 = string.concat(prep3, avnsync_bin)
+    prep3 = string.concat(prep3, " init ")
+    prep3 = string.concat(prep3, url)
+    prep3 = string.concat(prep3, " --branch main ")
+    prep3 = string.concat(prep3, dirE)
+    prep3 = string.concat(prep3, " >/dev/null && ")
+    prep3 = string.concat(prep3, avnsync_bin)
+    prep3 = string.concat(prep3, " init ")
+    prep3 = string.concat(prep3, url)
+    prep3 = string.concat(prep3, " --branch main ")
+    prep3 = string.concat(prep3, dirF)
+    prep3 = string.concat(prep3, " >/dev/null && printf 'AAA\\x00BBB\\n' > ")
+    prep3 = string.concat(prep3, dirE)
+    prep3 = string.concat(prep3, "/BIN && ")
+    prep3 = string.concat(prep3, avnsync_bin)
+    prep3 = string.concat(prep3, " push ")
+    prep3 = string.concat(prep3, dirE)
+    prep3 = string.concat(prep3, " --author eve --log 'bin seed' >/dev/null && ")
+    prep3 = string.concat(prep3, avnsync_bin)
+    prep3 = string.concat(prep3, " pull ")
+    prep3 = string.concat(prep3, dirF)
+    prep3 = string.concat(prep3, " >/dev/null")
+    prep3_st = 0
+    _, prep3_st, _ = sh_(prep3)
+
+    // E and F both rewrite BIN with different content (also binary,
+    // also contains NUL). E pushes first; F pushes stale — server's
+    // diff3 sees BASE=AAA\0BBB, OURS=CCC\0DDD, THEIRS=EEE\0FFF →
+    // NUL detected → binary_conflicts.
+    diverge_E = "printf 'EEE\\x00FFF\\n' > "
+    diverge_E = string.concat(diverge_E, dirE)
+    diverge_E = string.concat(diverge_E, "/BIN && ")
+    diverge_E = string.concat(diverge_E, avnsync_bin)
+    diverge_E = string.concat(diverge_E, " push ")
+    diverge_E = string.concat(diverge_E, dirE)
+    diverge_E = string.concat(diverge_E, " --author eve --log 'E edits BIN' >/dev/null")
+    _, diverge_E_st, _ = sh_(diverge_E)
+
+    diverge_F = "printf 'CCC\\x00DDD\\n' > "
+    diverge_F = string.concat(diverge_F, dirF)
+    diverge_F = string.concat(diverge_F, "/BIN && ")
+    diverge_F = string.concat(diverge_F, avnsync_bin)
+    diverge_F = string.concat(diverge_F, " push ")
+    diverge_F = string.concat(diverge_F, dirF)
+    diverge_F = string.concat(diverge_F, " --author frank --log 'F edits BIN' 2>&1")
+    diverge_F_out = ""
+    diverge_F_st = 0
+    diverge_F_out, diverge_F_st, _ = sh_(diverge_F)
+
+    // F's local BIN should still be 'CCC\x00DDD\n' (F's own bytes
+    // pre-push). Use od -c to render NUL as ' \\0 ' for grep.
+    od_F = "od -c "
+    od_F = string.concat(od_F, dirF)
+    od_F = string.concat(od_F, "/BIN")
+
+    aeocha.describe(fw, "avnsync MB-I-6 — binary-conflict write-preserve") {
+
+        aeocha.it("round-3 prep — 2x init + E push BIN + F pull exit 0") callback {
+            aeocha.expect_exit(fw, prep3_st, 0, "round-3 prep exit 0")
+        }
+
+        aeocha.it("dir E's binary push lands cleanly") callback {
+            aeocha.expect_exit(fw, diverge_E_st, 0, "E push exit 0")
+        }
+
+        aeocha.it("dir F's binary push exits with code 6 (binary conflict)") callback {
+            aeocha.expect_exit(fw, diverge_F_st, 6,
+                "F push exit 6; binary conflict, no markers written")
+        }
+
+        aeocha.it("dir F's push stdout names 'binary conflict'") callback {
+            aeocha.expect_stdout_contains(fw, diverge_F_out,
+                "binary conflict",
+                "binary-conflict surfacing in push output")
+        }
+
+        aeocha.it("dir F's push stdout names 'NOT modified'") callback {
+            aeocha.expect_stdout_contains(fw, diverge_F_out,
+                "NOT modified",
+                "explicit local-file-not-touched message")
+        }
+
+        aeocha.it("dir F's local BIN still has F's own content (no markers)") callback {
+            out, _, _ = sh_(od_F)
+            // od -c renders our 'CCC\x00DDD\n' as `   C   C   C  \0   D   D   D  \n`.
+            aeocha.expect_stdout_contains(fw, out, "C   C   C",
+                "CCC bytes intact — F's local file unchanged")
+            aeocha.expect_stdout_contains(fw, out, "D   D   D",
+                "DDD bytes intact too")
+        }
+
+        aeocha.it("dir F's local BIN has no diff3 markers") callback {
+            grep_F = "grep -c '^<<<<<<< ' "
+            grep_F = string.concat(grep_F, dirF)
+            grep_F = string.concat(grep_F, "/BIN || true")
+            out, _, _ = sh_(grep_F)
+            aeocha.expect_stdout_contains(fw, out, "0",
+                "no `<<<<<<<` markers — server did NOT run diff3 on binary")
+        }
+    }
+
     aeocha.run_summary(fw)
 }

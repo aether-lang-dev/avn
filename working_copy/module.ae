@@ -235,6 +235,26 @@ commit_sha_of_file_(wc_root: string, disk: string) -> string {
 // Should this row produce an edit on the RA commit? Returns the
 // role code (1=add-file 2=mkdir 3=delete 0=no-edit). Mirrors the
 // pass-1 classifier; reused by pass-2 for the wc.db reconcile.
+// MB-I-6: walk a `<path>\x02<path>\x02...` packed string and
+// print each path indented. Used to surface server-side
+// binary-conflict paths whose local file we deliberately left
+// untouched.
+wc_print_packed_paths_(packed: string) -> int {
+    n = string.length(packed)
+    if n == 0 { return 0 }
+    pos = 0
+    while pos < n {
+        end = string.index_of_from(packed, "\x02", pos)
+        if end < 0 { end = n }
+        if end > pos {
+            p = string.substring(packed, pos, end)
+            println("  ${p}")
+        }
+        pos = end + 1
+    }
+    return 0
+}
+
 // MB-I-3.c: walk a `<path>\x01<b64>\x02<path>\x01<b64>\x02...` string
 // (produced by client.remote_commit_finish_with_merged) and write
 // each auto-merged file back to the WC.
@@ -433,11 +453,33 @@ wc_commit(wc_root: string, author: string, logmsg: string) -> int {
         return 0 - 2
     }
 
-    // MB-I-3.c — use the merged-aware finish so we can write back
-    // any auto-merged content the server resolved during a stale-WC
-    // commit. merged_packed is empty when no auto-merge happened.
-    new_rev, _rev_sha, merged_packed = client.remote_commit_finish_with_merged(cb, base_url, repo)
+    // MB-I-3.c / -5.b / -6 — use the merged-aware finish so we
+    // can write back any auto-merged content the server resolved
+    // during a stale-WC commit. merged_packed is empty when no
+    // auto-merge happened; binary_packed lists paths the server
+    // detected as binary-conflict (no markers written; local file
+    // left alone).
+    new_rev, _rev_sha, merged_packed, binary_packed =
+        client.remote_commit_finish_with_merged(cb, base_url, repo)
     if new_rev == 0 - 12 {
+        // MB-I-6 — binary-conflict path: at least one drifted file
+        // is binary, so the server couldn't auto-merge and we must
+        // NOT write garbage marker bytes over the local copy.
+        // Print the list of affected paths and bail with -6 so
+        // cmd_commit surfaces "binary conflict, local unchanged".
+        if string.length(binary_packed) > 0 {
+            println("avn commit: binary conflict — server has different content for:")
+            wc_print_packed_paths_(binary_packed)
+            // If text conflicts were ALSO present, write those markers
+            // — text and binary aren't mutually exclusive on a multi-
+            // file commit (one path text-conflicts, another binary).
+            if string.length(merged_packed) > 0 {
+                wc_apply_merged_packed_(wc_root, merged_packed)
+            }
+            wc_nodelist_free(L)
+            wc_db_close(db)
+            return 0 - 6
+        }
         // MB-I-5.b — 409 with content means the server tried to
         // auto-merge but produced diff3 conflicts; merged_packed
         // carries the marker bodies. Write them to WC files so the
