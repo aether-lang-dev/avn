@@ -421,23 +421,38 @@ count_globs_(globs_joined: string) -> int {
     return n
 }
 
-// Out-of-date detector. Returns 1 if any path the txn touches was
-// modified on `branch` in the half-open range (base_rev..head_rev],
-// 0 if not, 0 also on infrastructure failure (fail-open is the
-// classical SVN choice — the alternative is locking up commits when
-// path_rev hasn't been populated yet for very old repos).
+// Out-of-date detector. Returns the list of paths the txn touches
+// that were modified on `branch` in the half-open range
+// (base_rev..head_rev] — the "drifted paths" MB-I's merge logic
+// operates over. Empty list means no drift (commit can land
+// directly on HEAD). Empty also on infrastructure failure
+// (fail-open is the classical SVN choice — the alternative is
+// locking up commits when path_rev hasn't been populated yet for
+// very old repos). Caller owns the returned list and frees it via
+// list_free.
+//
+// The path strings inside the list are borrowed from the txn —
+// only valid while the txn is alive. Callers (finalise_on_branch_,
+// MB-I-2's merge wiring) hold the txn open for the whole window,
+// so this is safe.
 //
 // Uses the path_rev secondary index (one row per (branch, path, rev)
 // — see populate_path_rev_ below) so a stale-WC commit costs one
 // indexed lookup per txn edit, not a full rev-blob walk.
-check_txn_out_of_date_(repo: string, txn: ptr, branch: string,
-                       base_rev: int, head_rev: int) -> int {
-    if base_rev >= head_rev { return 0 }
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+extern list_size(list: ptr) -> int
+extern list_free(list: ptr)
+
+collect_drifted_paths_(repo: string, txn: ptr, branch: string,
+                       base_rev: int, head_rev: int) -> ptr {
+    drifted = list_new()
+    if base_rev >= head_rev { return drifted }
     n = txn_count(txn)
-    if n == 0 { return 0 }
+    if n == 0 { return drifted }
 
     db, oerr = sqlite.open("${repo}/rep-cache.db")
-    if string.length(oerr) > 0 { return 0 }
+    if string.length(oerr) > 0 { return drifted }
 
     stmt, perr = sqlite.prepare(db,
         "SELECT 1 FROM path_rev WHERE branch = ? AND path = ? AND rev > ? AND rev <= ? LIMIT 1")
@@ -446,26 +461,26 @@ check_txn_out_of_date_(repo: string, txn: ptr, branch: string,
         // happens on the first populate_path_rev_ call, so bail out
         // permissively until then.
         sqlite.close(db)
-        return 0
+        return drifted
     }
 
-    found = 0
     i = 0
     while i < n {
-        if found == 1 { break }
         path = txn_edit_path(txn, i)
         sqlite.bind_text(stmt, 1, branch)
         sqlite.bind_text(stmt, 2, path)
         sqlite.bind_int (stmt, 3, base_rev)
         sqlite.bind_int (stmt, 4, head_rev)
         rc, _ = sqlite.step(stmt, db)
-        if rc == 100 { found = 1 }   // SQLITE_ROW
+        if rc == 100 {            // SQLITE_ROW
+            list_add_raw(drifted, path)
+        }
         sqlite.reset(stmt)
         i = i + 1
     }
     sqlite.finalize(stmt)
     sqlite.close(db)
-    return found
+    return drifted
 }
 
 // ---- public entry points -------------------------------------------
@@ -501,8 +516,15 @@ finalise_on_branch_(repo: string, txn: ptr,
     // already modified. Without this, a stale WC silently
     // overwrites HEAD (MB-A); a server-side `avn cp URL@PASTREV`
     // silently drops siblings (MB-B).
+    //
+    // MB-I-2 will replace this hard-reject with a 3-way merge
+    // attempt per drifted path (via srv_text_3way_merge); for now
+    // the behaviour is unchanged — any drift means -12.
     if base_rev < prev {
-        if check_txn_out_of_date_(repo, txn, branch, base_rev, prev) == 1 {
+        drifted_ = collect_drifted_paths_(repo, txn, branch, base_rev, prev)
+        n_drifted_ = list_size(drifted_)
+        list_free(drifted_)
+        if n_drifted_ > 0 {
             return 0 - 12
         }
     }
