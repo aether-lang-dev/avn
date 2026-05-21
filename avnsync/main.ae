@@ -1214,10 +1214,79 @@ cmd_sync_() -> int {
     return cmd_push_()
 }
 
+// AvnSync v2 step 1 — watch-mode skeleton. Polling-loop scaffold:
+// invokes cmd_sync_ at a configurable interval until SIGINT (Ctrl-C
+// from the OS kills the process; no explicit signal handler needed
+// since cmd_sync_'s per-cycle resources are reclaimed at process
+// exit).
+//
+// Exponential backoff on push failures: starting at the configured
+// interval, doubling on each non-zero exit up to a 5-minute cap.
+// Resets on success. Stops chattering when the server is down — the
+// cap means a long-down server only retries every 5 min, not every
+// 30 s.
+//
+// Inotify / kqueue / ReadDirectoryChangesW are deferred to step 2
+// (when std.fs.watch lands upstream). Today's poll-based shape is
+// fine for the canonical AvnSync workflow (interactive user edits,
+// O(seconds) feedback acceptable).
 cmd_watch_() -> int {
-    println("avnsync watch: deferred to v2 (needs std.fs.watch — filed upstream)")
-    println("  for now, run `avnsync sync` periodically by hand or via cron.")
-    return 1
+    n = aether_args_count()
+    if n < 3 {
+        println("avnsync watch: missing <sync-dir>")
+        println("  usage: avnsync watch <sync-dir> [--interval SEC]")
+        return 1
+    }
+    sync_dir = aether_args_get(2)
+
+    interval_sec = 30
+    i = 3
+    while i < n {
+        a = aether_args_get(i)
+        if string.equals(a, "--interval") == 1 {
+            if i + 1 < n {
+                v, verr = string.to_int(aether_args_get(i + 1))
+                if string.length(verr) == 0 {
+                    if v > 0 { interval_sec = v }
+                }
+                i = i + 1
+            }
+        }
+        i = i + 1
+    }
+
+    db_path = state_db_path_(sync_dir)
+    if file_exists(db_path) == 0 {
+        println("avnsync watch: ${db_path} not found — not a sync dir?")
+        return 1
+    }
+
+    base_ms     = interval_sec * 1000
+    backoff_ms  = base_ms
+    backoff_cap = 5 * 60 * 1000   // 5 min
+
+    println("avnsync watch: ${sync_dir} (interval ${interval_sec}s; Ctrl-C to stop)")
+
+    cycle = 0
+    while 1 == 1 {
+        cycle = cycle + 1
+        rc = cmd_sync_()
+        if rc == 0 {
+            // Success — reset backoff. Quiet on no-op cycles
+            // (cmd_sync_ prints its own summary on changes).
+            backoff_ms = base_ms
+        } else {
+            // Non-zero exit. Could be transient (server hiccup) or
+            // genuine (conflict requiring user resolution). Either
+            // way, back off + keep going — the user gets feedback
+            // in cmd_sync_'s stdout and can Ctrl-C if needed.
+            backoff_ms = backoff_ms * 2
+            if backoff_ms > backoff_cap { backoff_ms = backoff_cap }
+            println("avnsync watch: cycle ${cycle} exited rc=${rc}; backing off to ${backoff_ms}ms")
+        }
+        sleep(backoff_ms)
+    }
+    return 0
 }
 
 cmd_help_() -> int {
@@ -1246,7 +1315,11 @@ cmd_help_() -> int {
     println("")
     println("  sync            Convenience: pull then push.")
     println("")
-    println("  watch           Daemon mode — deferred to v2.")
+    println("  watch <dir> [--interval SEC]")
+    println("                  Daemon mode: run sync on a loop with")
+    println("                  exponential backoff on failure. Default")
+    println("                  interval 30 s, capped at 5 min. Ctrl-C to")
+    println("                  stop.")
     println("")
     println("  help            This help.")
     println("")

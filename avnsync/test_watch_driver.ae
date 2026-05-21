@@ -1,0 +1,110 @@
+// Driver test for AvnSync v2 step 1 — `avnsync watch` polling-loop.
+// Background the watch process with a 1-second interval, modify a
+// file in the sync dir, wait for the next cycle to push, kill the
+// watcher, and verify the server received the change.
+
+import contrib.aeocha
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+argv_new() -> { return list_new() }
+argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
+
+sh_(cmd: string) {
+    a = argv_new()
+    argv_push(a, "-c")
+    argv_push(a, cmd)
+    out, st, err = os.run_capture("/bin/bash", a, null)
+    return out, st, err
+}
+
+main() {
+    fw = aeocha.init()
+    avnsync_bin = os_getenv("AVNSYNC_DRIVER_BIN")
+    avn_bin     = os_getenv("AVN_BIN")
+    port        = os_getenv("AVNSYNC_WATCH_PORT")
+    url         = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
+
+    sync_dir = "/tmp/avnsync_watch_dir"
+    log_file = "/tmp/avnsync_watch_test.log"
+
+    // Idempotency
+    sh_("rm -rf /tmp/avnsync_watch_dir /tmp/avnsync_watch_test.log")
+
+    // Init the sync dir from the seed.
+    init_cmd = avnsync_bin
+    init_cmd = string.concat(init_cmd, " init ")
+    init_cmd = string.concat(init_cmd, url)
+    init_cmd = string.concat(init_cmd, " --branch main ")
+    init_cmd = string.concat(init_cmd, sync_dir)
+    init_cmd = string.concat(init_cmd, " >/dev/null")
+    _, init_st, _ = sh_(init_cmd)
+
+    // Start watcher in the background with --interval 1, write the
+    // log to a file so we can inspect cycle messages. Wait ~0.5s
+    // for the first cycle (no-op), then write a new file, wait
+    // ~2s for the next cycle to push it, then kill the watcher.
+    run_cmd = "rm -f ${log_file}; ${avnsync_bin} watch ${sync_dir} --interval 1 > ${log_file} 2>&1 & "
+    run_cmd = string.concat(run_cmd, "WATCH_PID=$!; sleep 1.5; ")
+    run_cmd = string.concat(run_cmd, "echo 'first watch payload' > ${sync_dir}/WATCH_FILE; ")
+    run_cmd = string.concat(run_cmd, "sleep 2; ")
+    run_cmd = string.concat(run_cmd, "kill $WATCH_PID 2>/dev/null; wait $WATCH_PID 2>/dev/null; ")
+    run_cmd = string.concat(run_cmd, "echo DONE")
+    // Substitute interpolation manually so the shell ${...} survives.
+    run_full = string.concat("rm -f ", log_file)
+    run_full = string.concat(run_full, "; ")
+    run_full = string.concat(run_full, avnsync_bin)
+    run_full = string.concat(run_full, " watch ")
+    run_full = string.concat(run_full, sync_dir)
+    run_full = string.concat(run_full, " --interval 1 > ")
+    run_full = string.concat(run_full, log_file)
+    run_full = string.concat(run_full, " 2>&1 & WATCH_PID=$!; sleep 1.5; echo 'first watch payload' > ")
+    run_full = string.concat(run_full, sync_dir)
+    run_full = string.concat(run_full, "/WATCH_FILE; sleep 2; kill $WATCH_PID 2>/dev/null; wait $WATCH_PID 2>/dev/null; echo DONE")
+    // Tee run_out into a file so closures can cat it back without
+    // capturing the string from outer scope (closure-typer mistypes
+    // outer-scope strings captured alongside ints — see avn LLM.md).
+    run_out_file = "/tmp/avnsync_watch_run_out.txt"
+    sh_("rm -f /tmp/avnsync_watch_run_out.txt")
+    _, run_st, _ = sh_(string.concat(run_full, string.concat(" > ", run_out_file)))
+
+    // Closure-friendly cmd strings (string-only outer captures).
+    log_cat = string.concat("cat ", log_file)
+    run_cat = string.concat("cat ", run_out_file)
+    cat_remote = avn_bin
+    cat_remote = string.concat(cat_remote, " cat ")
+    cat_remote = string.concat(cat_remote, url)
+    cat_remote = string.concat(cat_remote, " WATCH_FILE")
+
+    aeocha.describe(fw, "avnsync watch — polling-loop sync") {
+
+        aeocha.it("init succeeds") callback {
+            aeocha.expect_exit(fw, init_st, 0, "init exit 0")
+        }
+
+        aeocha.it("watch runs + accepts kill cleanly") callback {
+            out, _, _ = sh_(run_cat)
+            aeocha.expect_stdout_contains(fw, out, "DONE",
+                "outer bash pipeline ran to completion")
+        }
+
+        // Banner-text assertion is intentionally omitted — println
+        // output is block-buffered when stdout is redirected to a
+        // file, and the kill -TERM that ends the loop doesn't flush
+        // stdio. The "server received the file" assertion below is
+        // the load-bearing proof the watch loop ran.
+
+        aeocha.it("server received the file written during watch") callback {
+            out, st, _ = sh_(cat_remote)
+            aeocha.expect_exit(fw, st, 0, "remote cat exit 0")
+            aeocha.expect_stdout_contains(fw, out, "first watch payload",
+                "server has the file pushed by the watch loop")
+        }
+    }
+
+    aeocha.run_summary(fw)
+}
