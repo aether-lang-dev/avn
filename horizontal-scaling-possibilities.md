@@ -244,41 +244,51 @@ Test coverage: `avnserver/.tests-read_only.ae` —
 paths (POST /commit → 405 with "read-only" body, PUT and DELETE
 on /path/... → 405, Allow header carries GET).
 
-### Step 2 — shared-storage WAL probe (next baby commit, ready to land)
+### Step 2 — shared-storage WAL probe ✅ LANDED
 
 Multiple avnserver processes pointed at the **same** repo dir on
-local disk. Today: `rep-cache.db` and (after MB-H) `merges.db` are
-SQLite. Default journal mode is "delete" — only one writer can be
-attached at a time. A replica process trying to open the same DB
-while the primary holds an exclusive lock fails or blocks.
+local disk. Default SQLite journal mode is "delete" — only one
+writer can be attached at a time. A replica process trying to
+open the same DB while the primary holds an exclusive lock fails
+or blocks.
 
-Switch to **WAL mode** so readers can attach freely while the
-writer commits:
+Switched both `rep-cache.db` (admin_db_init_schema) and
+`merges.db` (ledger_open_) to **WAL mode** at schema-init time:
 
 ```sql
 PRAGMA journal_mode = WAL;
 ```
 
-Apply at create time (avnadmin/create.ae) and on first-open of a
-legacy delete-journal DB by the primary (one-shot upgrade —
-`PRAGMA journal_mode = WAL;` is idempotent + persists in the
-file header).
+WAL persists in the file header — set once at create-time,
+subsequent opens auto-use. Idempotent, so legacy repos that
+re-run schema-init pick it up automatically. `.rep` blob files
+are already write-once + immutable; no synchronization needed
+for replica reads.
 
-`.rep` blob files are already write-once + immutable; no
-synchronization needed for replica reads. inotify(7) on
-`reps/aa/bb/` only buys notification latency reduction — for the
-Class-1 staleness contract (eventual + bounded by SQLite WAL flush
-+ filesystem coherency, single-host) we don't need an explicit
-poll.
+**Test coverage**: `avnserver/.tests-replica.ae` —
+`test_replica_driver.ae` — 7/7. Spins TWO avnserver processes
+against the SAME fixture repo (primary + `--read-only` replica)
+and asserts:
 
-**Acceptance** (the test to write):
+  - Primary's commit lands cleanly.
+  - Primary's `GET /info` reports the new HEAD.
+  - Replica's `GET /info` reports the SAME HEAD (WAL-attach works
+    — replica reads through the lock the primary holds during
+    rep_write_blob + rev_pointer_write).
+  - Replica's `GET /log` shows the new commit's log message.
+  - Replica's `GET /rev/N/cat/<path>` serves the new content.
+  - Replica's `POST /commit` still gets 405 (--read-only intact).
 
-- Spin two avnserver processes against the same fixture repo; one
-  write-primary, one `--read-only` replica.
-- `avn commit` to the primary; immediately `curl /info` against
-  the replica; replica's reported HEAD matches primary's within
-  one SQLite WAL checkpoint window (~ms).
-- Replica's `GET /log` after the commit shows the new rev.
+This is the proof point that the Class-1 deployment shape works —
+shared storage + multiple processes + WAL-mediated concurrent
+access. The rest is wire-routing (step 3).
+
+**Migration story**: existing repos with delete-journal
+`rep-cache.db` keep working unchanged. To convert, re-run
+`admin_db_init_schema` (idempotent) or open once with any
+process and issue `PRAGMA journal_mode=WAL;` — persists in the
+file header thereafter. Not surfacing this as required today
+since no one is running replicas yet.
 
 ### Step 3 — `std.http.proxy` front-door config example
 
@@ -352,14 +362,19 @@ trending.
 
 ## Recommendation
 
-**Class-1 step 1 has landed** (the `--read-only` flag); steps 2–5
-are queued in baby-commit shape. None of the workload signals are
-firing yet, so we don't sprint to deploy — but the primitive is
-no longer a paper exercise. When a workload surfaces (read p99
-creeping past 1 s on a busy mirror; HA pressure; bench commit
-rate brushing the per-branch ceiling), the Class-1 → Class-2 →
-Class-3 ladder is the design language we already share, and the
-first rung is in code.
+**Class-1 steps 1 + 2 have landed** (`--read-only` flag, SQLite
+WAL mode on both DBs; replica-attach verified with 7/7 driver
+test). The Class-1 deployment shape is now actually deployable:
+one primary, N read replicas behind a proxy. Steps 3–5 (proxy
+config example, staleness SLA doc, metrics-driven trigger) stay
+queued in baby-commit shape.
+
+None of the workload signals are firing yet, so we don't sprint
+to deploy — but the primitive is no longer a paper exercise.
+When a workload surfaces (read p99 creeping past 1 s on a busy
+mirror; HA pressure; bench commit rate brushing the per-branch
+ceiling), the Class-1 → Class-2 → Class-3 ladder is the design
+language we already share, and the first two rungs are in code.
 
 **File and remember.** Keep this doc current. The "two-stage
 migration" trap (jumping straight from one-host to Piper-shape
