@@ -624,10 +624,13 @@ markers written to the client's WC for human resolution.
   exit code 6 ("binary conflict, local file NOT modified") and
   leave the on-disk content alone. avnsync:auto_merge 21/21
   (was 14/14) covers the round-trip.
-- A pre-Round-272 vintage `commit_finalise` migration to a
-  structured return (vs. signed-int rc) was noted as a TODO; the
-  MB-I work didn't need it (uses txn side-channel + msg-slot
-  overload). Cleanup is cosmetic.
+- ~~A pre-Round-272 vintage `commit_finalise` migration to a
+  structured return (vs. signed-int rc).~~ **DONE in `52bdf7b`**.
+  `commit_finalise` / `finalise_on_branch_` now return
+  `(rev, kind, msg)` matching the avnserver KIND_* pipeline shape;
+  3 named kinds (FINALISE_OK / FINALISE_ERR / FINALISE_OUT_OF_DATE)
+  replace the sentinel-int `-1 / -12 / N` rc shape. All 4 callers
+  in avnserver migrated. Wire shape unchanged.
 - ~~`avnsync status` could surface paths with diff3 markers as a
   distinct status (e.g. `C` for conflict). Today they appear as
   modified (M). The marker substring (`^<<<<<<< `) is a reliable
