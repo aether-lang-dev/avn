@@ -508,20 +508,49 @@ locally.
          README post-merge — has FIRST (server's edit), has
          THIRD (own edit), no longer has the pre-merge `line1`.
 
-  i.4. AvnSync v1.x — gets the merged-back content "for free"
-       since avnsync uses the same wc_commit infrastructure. The
-       cosmetic surfacing — `avnsync status` mentioning
-       "auto-merged" for files the server resolved, conflict-
-       marker write-back when the server returns 409 with
-       merged_packed (conflict markers) — is queued. The path is
-       open; the framework is in place.
+  i.4. **DONE — commit `876b626`.** avnsync surfaces server-side
+       auto-merges. cmd_push_ now uses
+       `client.remote_commit_finish_with_merged`; on success with
+       non-empty merged_packed, walks the packed pairs and writes
+       each merged file back to the sync dir via fs.write_binary.
+       Push stdout gets a per-file `  auto-merged: <path>` line
+       plus a summary `... ; N file(s) auto-merged.` New
+       integration test `avnsync/.tests-auto_merge.ae` —
+       7/7 PASS — exercises the full two-sync-dir flow: A pushes
+       a multi-line README, B pushes a non-overlapping edit on
+       the same file, server auto-merges, B's stdout surfaces
+       it, B's local file has both edits.
 
-**Effort summary**: i.1, i.2.a/b/c, i.3.a/b/c all done — MB-I
-server-side auto-merge is feature-complete end-to-end. Two-WC
-non-overlap commit lands cleanly with both clients' edits in
-HEAD; WC2's local file gets the merged bytes written back. The
-remaining i.4 is consumer ergonomics on the existing
-infrastructure.
+**Effort summary**: i.1, i.2.a/b/c, i.3.a/b/c, i.4 all done —
+MB-I server-side auto-merge is feature-complete end-to-end
+through both the `avn` CLI (via working_copy/wc_commit) and
+`avnsync` (via avnsync/cmd_push_). Two-client non-overlap
+commit-or-push lands cleanly with both clients' edits in HEAD;
+the lagging client's local file gets the merged bytes written
+back; the auto-merge is surfaced in the lagging client's stdout.
+
+**Follow-ups (queued, no urgency)**:
+- Conflict-marker write-back: when the server returns 409 with
+  merged_packed carrying diff3 conflict markers (`<<<<<<<` /
+  `=======` / `>>>>>>>`), the client writes them locally and
+  surfaces in `avnsync status` / `avn status` as
+  unresolved-conflict. The plumbing is in place — server's
+  `merge_drifted_paths_` already produces conflict-marker bytes
+  for status=1 outputs; just need to (a) return them from the
+  409 path (today the conflict bytes are discarded — only the
+  conflict count is propagated up) and (b) parse on the client
+  side.
+- Binary-file drift: today's merge attempt runs diff3 on binary
+  paths and produces unusable conflict markers, falling back to
+  -12. A `git`-like content-type sniff would surface "binary
+  conflict" as a distinct status; today it's indistinguishable
+  from a text conflict. Likely-low-priority — the no-merge-on-
+  binary outcome matches what classical SVN does.
+- A pre-Round-272 vintage `commit_finalise` migration to a
+  structured return (vs. signed-int rc) was noted as a TODO; the
+  MB-I work didn't need it (uses txn side-channel) but cleaning
+  it up would let phase i.4 conflict-marker return be a clean
+  tuple bump rather than overloading the success-path msg slot.
 
 Filed for parallel work with AvnSync v1; doesn't block v1's
 initial CLI primitives.
