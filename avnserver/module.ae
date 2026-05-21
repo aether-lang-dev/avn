@@ -924,6 +924,50 @@ commit_from_body(req: ptr, res: ptr, repo: string) -> (int, int, string) {
 
     new_rev = repo_storage.commit_finalise(repo, txn, "main", author, logmsg,
                                      use_props_sha, use_acl_sha)
+
+    // MB-I-3.b: pull the merged-content payload out of the txn before
+    // freeing it. The success-path msg carries a JSON object
+    // {"<path>":"<base64_content>",...} keyed on the paths that
+    // auto-merged. Empty "{}" when no merge happened — handler_commit
+    // detects empty and omits the `merged` field from the response.
+    merged_json_ = "{}"
+    if new_rev >= 1 {
+        merged_list_ = repo_storage.txn_merged_paths(txn)
+        if merged_list_ != null {
+            nm_ = list_size(merged_list_)
+            if nm_ > 0 {
+                merged_json_ = "{"
+                mi_ = 0
+                while mi_ < nm_ {
+                    mpath_ = list_get_raw(merged_list_, mi_)
+                    // Linear-scan txn slot for this path. O(N*M) where
+                    // M is the merged-paths subset of N (typically 1).
+                    mslot_ = 0 - 1
+                    nn_ = repo_storage.txn_count(txn)
+                    si_ = 0
+                    while si_ < nn_ {
+                        if string.equals(repo_storage.txn_edit_path(txn, si_), mpath_) == 1 {
+                            mslot_ = si_
+                            si_ = nn_
+                        }
+                        si_ = si_ + 1
+                    }
+                    if mslot_ >= 0 {
+                        mdata_ = repo_storage.txn_edit_content_data(txn, mslot_)
+                        mlen_  = repo_storage.txn_edit_content_len(txn, mslot_)
+                        mb64_  = openssl.crypto_b64_encode(mdata_, mlen_)
+                        if mi_ > 0 { merged_json_ = string.concat(merged_json_, ",") }
+                        merged_json_ = string.concat(merged_json_, json_escape_string(mpath_))
+                        merged_json_ = string.concat(merged_json_, ":")
+                        merged_json_ = string.concat(merged_json_, json_escape_string(mb64_))
+                    }
+                    mi_ = mi_ + 1
+                }
+                merged_json_ = string.concat(merged_json_, "}")
+            }
+        }
+    }
+
     repo_storage.txn_free(txn)
 
     // commit_finalise still uses signed-int return codes (its
@@ -938,7 +982,7 @@ commit_from_body(req: ptr, res: ptr, repo: string) -> (int, int, string) {
         util.io_write_atomic("/tmp/avn_commit_finalise_rv.log", msg, string.length(msg))
         return -1, KIND_INTERNAL, "commit failed"
     }
-    return new_rev, KIND_OK, ""
+    return new_rev, KIND_OK, merged_json_
 }
 
 
@@ -1953,6 +1997,14 @@ handler_commit(req: ptr, res: ptr) {
         return
     }
 
+    // MB-I-3.b: on the success path commit_from_body now hands us a
+    // pre-built `merged` JSON object string in `msg` ("{}" when no
+    // auto-merge fired, else a path→base64-content map of cleanly-
+    // auto-merged files). We splice it into the existing
+    // {"rev":N,"rev_sha":"..."} envelope as `,"merged":{...}` so the
+    // client (or AvnSync) can write the merged bytes back to its WC.
+    merged_obj_ = msg
+
     // Release this commit's freed heap pages back to the OS.
     // commit_from_body's rebuild_dir transients are all freed by now;
     // malloc_trim reclaims the page-spanning free runs that glibc's
@@ -1965,11 +2017,29 @@ handler_commit(req: ptr, res: ptr) {
     // entry. If the lookup fails (shouldn't, just succeeded above),
     // fall back to the rev-only response — better than 500.
     new_sha = repos.repos_rev_blob_sha(repo, new_rev)
+    body_ = ""
     if string.length(new_sha) > 0 {
-        svnserver_respond_json_ok(res, rev_sha_response_json(new_rev, new_sha))
+        body_ = rev_sha_response_json(new_rev, new_sha)
     } else {
-        svnserver_respond_json_ok(res, rev_response_json(new_rev))
+        body_ = rev_response_json(new_rev)
     }
+    // Splice `merged` in just before the closing `}`. Skip when
+    // the object is empty ("{}") so existing-client wire shape is
+    // unaffected on the no-drift path.
+    if string.equals(merged_obj_, "{}") == 0 {
+        if string.length(merged_obj_) > 0 {
+            // body_ is `{"rev":N}` or `{"rev":N,"rev_sha":"..."}`;
+            // strip the trailing `}` and splice in the new field.
+            blen_ = string.length(body_)
+            if blen_ > 0 {
+                stripped_ = string.substring(body_, 0, blen_ - 1)
+                body_ = string.concat(stripped_, ",\"merged\":")
+                body_ = string.concat(body_, merged_obj_)
+                body_ = string.concat(body_, "}")
+            }
+        }
+    }
+    svnserver_respond_json_ok(res, body_)
 }
 
 
