@@ -497,30 +497,39 @@ collect_drifted_paths_(repo: string, txn: ptr, branch: string,
 
 // ---- public entry points -------------------------------------------
 
+// MB-I follow-up: structured-return kinds for commit_finalise.
+// Replaces the pre-Round-272 signed-int rc shape (N>=1 / -1 / -12).
+// Three values is enough — callers don't need finer-grain
+// classification, and the avnserver KIND_* mapping at the HTTP
+// boundary translates these into HTTP status codes.
+const FINALISE_OK          = 0
+const FINALISE_ERR         = 1   // generic failure (txn invalid,
+                                 //   write fail, etc.)
+const FINALISE_OUT_OF_DATE = 2   // base_rev path-conflicts with
+                                 //   an intervening commit (MB-A
+                                 //   / MB-B / MB-I-5 conflict)
+
 // Branch-aware commit finalise core. Private impl so the legacy
 // wrappers below can forward to it without an export-to-export call
 // (Aether requires forward references resolve in declaration order).
 //
-// Returns:
-//   N >= 0  the new revision number on success
-//   -1      generic failure (txn invalid, base_root missing, write fail)
-//   -12     out of date: at least one txn path was modified on this
-//           branch between base_rev and HEAD. Caller (HTTP handler /
-//           avn cli) should surface this distinct from generic failure.
+// Returns (rev, kind, msg):
+//   rev   = the new revision number on success (>= 1); -1 otherwise
+//   kind  = FINALISE_OK / FINALISE_ERR / FINALISE_OUT_OF_DATE
+//   msg   = "" on success; specific failure detail otherwise
 finalise_on_branch_(repo: string, txn: ptr,
                      branch: string,
                      author: string, logmsg: string,
-                     props_sha1: string, acl_sha1: string) -> int
+                     props_sha1: string, acl_sha1: string) -> (int, int, string)
     requires txn != null
-    ensures result == 0 - 12 || result == 0 - 1 || result >= 1
 {
     if string.length(branch) == 0 { branch = "main" }
 
     base_rev = txn_base_rev(txn)
-    if base_rev < 0 { return 0 - 1 }
+    if base_rev < 0 { return 0 - 1, FINALISE_ERR, "txn has invalid base_rev" }
 
     prev = repos_head_rev(repo)
-    if prev < 0 { return 0 - 1 }
+    if prev < 0 { return 0 - 1, FINALISE_ERR, "repos_head_rev failed" }
     next = prev + 1
 
     // Out-of-date check. Classical SVN refuses any commit whose
@@ -532,8 +541,10 @@ finalise_on_branch_(repo: string, txn: ptr,
     // MB-I-2 softens the hard-reject by attempting a 3-way text
     // merge per drifted path. Clean merges land — the txn slot is
     // mutated to carry the merged bytes, so the rebuild below sees
-    // them as the "incoming" content. Conflicts (or non-file
-    // drift) still yield -12.
+    // them as the "incoming" content. Conflicts (or non-file drift)
+    // still yield FINALISE_OUT_OF_DATE; MB-I-5/6 expose markers
+    // and binary-conflict paths via the txn side-channel that
+    // commit_from_body inspects after this returns.
     if base_rev < prev {
         drifted_ = collect_drifted_paths_(repo, txn, branch, base_rev, prev)
         n_drifted_   = list_size(drifted_)
@@ -544,7 +555,8 @@ finalise_on_branch_(repo: string, txn: ptr,
         }
         list_free(drifted_)
         if n_conflicts_ > 0 {
-            return 0 - 12
+            return 0 - 1, FINALISE_OUT_OF_DATE,
+                   "out of date — auto-merge produced conflicts on ${n_conflicts_} path(s)"
         }
     }
 
@@ -555,10 +567,12 @@ finalise_on_branch_(repo: string, txn: ptr,
     // out-of-date check above rules out path conflicts, applying
     // the txn's edits on top of HEAD is safe.
     base_root = load_rev_root_sha1_(repo, prev)
-    if string.length(base_root) == 0 { return 0 - 1 }
+    if string.length(base_root) == 0 {
+        return 0 - 1, FINALISE_ERR, "load_rev_root_sha1 failed at rev ${prev}"
+    }
 
     new_root = rebuild_dir(repo, base_root, "", txn)
-    if string.length(new_root) == 0 { return 0 - 1 }
+    if string.length(new_root) == 0 { return 0 - 1, FINALISE_ERR, "rebuild_dir failed" }
     new_root = string.copy(new_root)
 
     // Inherit props / acl from the previous rev when caller passes "".
@@ -581,11 +595,15 @@ finalise_on_branch_(repo: string, txn: ptr,
     rev_body = rev_blob_body(new_root, branch, ps, as_, prev, merge_field,
                                      author, ts, logmsg)
     rev_sha_borrowed = rep_write_blob(repo, rev_body, string.length(rev_body))
-    if string.length(rev_sha_borrowed) == 0 { return 0 - 1 }
+    if string.length(rev_sha_borrowed) == 0 {
+        return 0 - 1, FINALISE_ERR, "rev_blob rep_write_blob failed"
+    }
     rev_sha = string.copy(rev_sha_borrowed)
 
     // Write the 4-file pointer set (legacy + per-branch).
-    if rev_pointer_write(repo, branch, next, rev_sha) != 0 { return 0 - 1 }
+    if rev_pointer_write(repo, branch, next, rev_sha) != 0 {
+        return 0 - 1, FINALISE_ERR, "rev_pointer_write failed"
+    }
 
     populate_path_rev_(repo, branch, next, txn)
 
@@ -607,7 +625,7 @@ finalise_on_branch_(repo: string, txn: ptr,
                             merge_packed, next, merge_verb_, author, ts)
     }
 
-    return next
+    return next, FINALISE_OK, ""
 }
 
 // Commit finalise — single entry point. For every commit:
@@ -620,12 +638,11 @@ finalise_on_branch_(repo: string, txn: ptr,
 // commits. `props_sha1` / `acl_sha1` are "" when the commit doesn't
 // touch props / ACLs.
 //
-// Returns the new rev number on success, -1 on failure.
+// Returns (rev, kind, msg). See finalise_on_branch_ for the contract.
 commit_finalise(repo: string, txn: ptr, branch: string,
                        author: string, logmsg: string,
-                       props_sha1: string, acl_sha1: string) -> int
+                       props_sha1: string, acl_sha1: string) -> (int, int, string)
     requires txn != null
-    ensures result == 0 - 12 || result == 0 - 1 || result >= 1
 {
     return finalise_on_branch_(repo, txn, branch, author, logmsg,
                                 props_sha1, acl_sha1)
