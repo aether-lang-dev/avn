@@ -29,7 +29,7 @@
 
 exports (
     concat, slice, pack_le32,
-    int_vec_new, int_vec_count, int_vec_get, int_vec_add, int_vec_free,
+    int_vec_new, int_vec_count, int_vec_get, int_vec_set, int_vec_add, int_vec_free,
     io_write_atomic, io_write_header_and_body, io_mkdir_p,
     io_read_file, io_file_size,
     io_is_regular_file, io_exists, io_stat_kind,
@@ -153,6 +153,18 @@ int_vec_get(a: ptr, i: int) -> int {
     if i < 0 { return 0 }
     if i >= n { return 0 }
     return intarr_get_unchecked(a, i + HEADER_SLOTS)
+}
+
+// Overwrite entry i in place. No-op (returns -1) on OOB or null.
+// Returns 0 on success. Does not regrow — index must already be in
+// [0, int_vec_count(a)).
+int_vec_set(a: ptr, i: int, value: int) -> int {
+    if a == null { return 0 - 1 }
+    n = intarr_get_unchecked(a, 0)
+    if i < 0 { return 0 - 1 }
+    if i >= n { return 0 - 1 }
+    intarr_set_unchecked(a, i + HEADER_SLOTS, value)
+    return 0
 }
 
 // Append. Returns the same handle on success, OR a new handle if a
