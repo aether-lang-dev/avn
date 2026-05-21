@@ -1001,8 +1001,11 @@ cmd_push_() -> int {
     // Deleted: emit delete edits.
     apply_paths_(cb, sync_dir, deleted_paths, 0)
 
-    // Submit.
-    new_rev, new_sha = client.remote_commit_finish_with_sha(cb, base, repo)
+    // Submit. MB-I-4: use the merged-aware finish so we can write
+    // server-resolved auto-merges back to local files. merged_packed
+    // is empty on the no-drift path (today's every-push case until
+    // a concurrent edit collides).
+    new_rev, new_sha, merged_packed = client.remote_commit_finish_with_merged(cb, base, repo)
     if new_rev < 0 {
         sqlite.close(db)
         if new_rev == 0 - 12 {
@@ -1012,6 +1015,16 @@ cmd_push_() -> int {
         }
         println("avnsync push: commit failed (rc=${new_rev}).")
         return 1
+    }
+
+    // MB-I-4: write server-resolved auto-merged content back to the
+    // sync dir BEFORE update_pushed_ runs — update_pushed_ re-hashes
+    // each pushed path on disk to record the new local_hash, so the
+    // overwrite has to land first or we'd record WC's pre-merge hash
+    // and `status` would show a phantom modification next run.
+    n_merged = 0
+    if string.length(merged_packed) > 0 {
+        n_merged = apply_merged_packed_(sync_dir, merged_packed)
     }
 
     // Success — update state. For each pushed path, the local
@@ -1027,8 +1040,46 @@ cmd_push_() -> int {
     sqlite.close(db)
 
     println("")
-    println("avnsync push: ok. now at rev ${new_rev} (sha ${new_sha_copy}).")
+    if n_merged > 0 {
+        println("avnsync push: ok. now at rev ${new_rev} (sha ${new_sha_copy}); ${n_merged} file(s) auto-merged.")
+    } else {
+        println("avnsync push: ok. now at rev ${new_rev} (sha ${new_sha_copy}).")
+    }
     return 0
+}
+
+// MB-I-4: walk a `<path>\x01<b64>\x02<path>\x01<b64>\x02...` string
+// (produced by client.remote_commit_finish_with_merged) and write
+// each auto-merged file back to the sync dir. Returns count of
+// files written. Mirrors working_copy's wc_apply_merged_packed_
+// but uses fs.write_binary + openssl.crypto_b64_decode for
+// consistency with avnsync's existing pull-side decode pattern at
+// line 250 — same write helper, same binary contract.
+apply_merged_packed_(sync_dir: string, packed: string) -> int {
+    n = string.length(packed)
+    if n == 0 { return 0 }
+    written = 0
+    pos = 0
+    while pos < n {
+        end = string.index_of_from(packed, "\x02", pos)
+        if end < 0 { end = n }
+        sep = string.index_of_from(packed, "\x01", pos)
+        if sep < 0 { return written }
+        if sep >= end { return written }
+        rel  = string.substring(packed, pos, sep)
+        b64  = string.substring(packed, sep + 1, end)
+        raw, raw_len, derr = openssl.crypto_b64_decode(b64)
+        if string.length(derr) == 0 {
+            disk = string.concat(string.concat(sync_dir, "/"), rel)
+            werr = fs.write_binary(disk, raw, raw_len)
+            if string.length(werr) == 0 {
+                written = written + 1
+                println("  auto-merged: ${rel}")
+            }
+        }
+        pos = end + 1
+    }
+    return written
 }
 
 // Helper: walk a newline-joined path list and call

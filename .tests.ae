@@ -72,4 +72,5 @@ main() {
     build.dep(b, "delta/.tests-svndiff.ae")
     build.dep(b, "delta/.tests-xdelta.ae")
     build.dep(b, "avnsync/.tests-basic.ae")
+    build.dep(b, "avnsync/.tests-auto_merge.ae")
 }

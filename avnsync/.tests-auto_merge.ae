@@ -1,0 +1,33 @@
+import build
+import aether
+import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
+               path, env_var, seed_bin, bin, args, port, ready_after_ms)
+
+main() {
+    b = build.start()
+    build.dep(b, "avnsync")
+    build.dep(b, "avnadmin")
+    build.dep(b, "avnserver")
+    build.dep(b, "avnserver/.build-seed.ae")
+
+    aether.driver_test(b) {
+        driver("test_auto_merge_driver.ae")
+        output("test_auto_merge_driver")
+
+        binary_under_test(b, "avnsync") {
+            path("target/avnsync/bin/avnsync")
+            env_var("AVNSYNC_DRIVER_BIN")
+        }
+
+        fixture_seed(b, "avnsync_amerge") {
+            path("/tmp/avn_aeb_test_avnsync_amerge_repo")
+            seed_bin("target/avnserver/bin/avn-seed")
+        }
+        fixture_server(b, "avnsync_amerge") {
+            bin("target/avnserver/bin/avnserver")
+            args("demo $AVNSYNC_AMERGE_PATH 9702")
+            port(9702)
+            ready_after_ms(1500)
+        }
+    }
+}

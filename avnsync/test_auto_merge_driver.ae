@@ -1,0 +1,141 @@
+// Driver test for MB-I phase i.4 — avnsync surfaces server-side
+// auto-merges. Two sync dirs paired with the same repo; both start
+// at the same parent_rev. Dir A modifies a file's line 1 and pushes.
+// Dir B (still at the old parent_rev) modifies a non-overlapping
+// line in the same file and pushes — the server auto-merges, Dir B's
+// push reports "auto-merged" in its stdout, and Dir B's local file
+// now contains both edits.
+
+import contrib.aeocha
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+argv_new() -> { return list_new() }
+argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
+
+sh_(cmd: string) {
+    a = argv_new()
+    argv_push(a, "-c")
+    argv_push(a, cmd)
+    out, st, err = os.run_capture("/bin/bash", a, null)
+    return out, st, err
+}
+
+main() {
+    fw = aeocha.init()
+    avnsync_bin = os_getenv("AVNSYNC_DRIVER_BIN")
+    port        = os_getenv("AVNSYNC_AMERGE_PORT")
+    url         = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
+
+    dirA = "/tmp/avnsync_amerge_A"
+    dirB = "/tmp/avnsync_amerge_B"
+
+    // Idempotency: blow away any leftover dirs from a previous run.
+    sh_("rm -rf /tmp/avnsync_amerge_A /tmp/avnsync_amerge_B")
+
+    // === Round 1 prep: both dirs init at the seed HEAD (rev 3),
+    // then Dir A rewrites README into a multi-line file and pushes
+    // (lands as rev 4). Dir B pulls so both are in lockstep at r4
+    // with the same README content.
+    prep1 = "set -e; "
+    prep1 = string.concat(prep1, avnsync_bin)
+    prep1 = string.concat(prep1, " init ")
+    prep1 = string.concat(prep1, url)
+    prep1 = string.concat(prep1, " --branch main ")
+    prep1 = string.concat(prep1, dirA)
+    prep1 = string.concat(prep1, " >/dev/null && ")
+    prep1 = string.concat(prep1, avnsync_bin)
+    prep1 = string.concat(prep1, " init ")
+    prep1 = string.concat(prep1, url)
+    prep1 = string.concat(prep1, " --branch main ")
+    prep1 = string.concat(prep1, dirB)
+    prep1 = string.concat(prep1, " >/dev/null && printf 'line1\\nline2\\nline3\\n' > ")
+    prep1 = string.concat(prep1, dirA)
+    prep1 = string.concat(prep1, "/README && ")
+    prep1 = string.concat(prep1, avnsync_bin)
+    prep1 = string.concat(prep1, " push ")
+    prep1 = string.concat(prep1, dirA)
+    prep1 = string.concat(prep1, " --author alice --log 'multi-line README' >/dev/null && ")
+    prep1 = string.concat(prep1, avnsync_bin)
+    prep1 = string.concat(prep1, " pull ")
+    prep1 = string.concat(prep1, dirB)
+    prep1 = string.concat(prep1, " >/dev/null")
+    prep1_st = 0
+    _, prep1_st, _ = sh_(prep1)
+
+    // === Round 2: Dir A edits line 1 → "FIRST", pushes (lands as
+    // rev 5). Dir B (still at r4 — NO pull) edits line 3 → "THIRD"
+    // and pushes — server auto-merges. Dir B's push should print
+    // "auto-merged" and succeed.
+    diverge_A = "printf 'FIRST\\nline2\\nline3\\n' > "
+    diverge_A = string.concat(diverge_A, dirA)
+    diverge_A = string.concat(diverge_A, "/README && ")
+    diverge_A = string.concat(diverge_A, avnsync_bin)
+    diverge_A = string.concat(diverge_A, " push ")
+    diverge_A = string.concat(diverge_A, dirA)
+    diverge_A = string.concat(diverge_A, " --author alice --log 'A edits line 1' >/dev/null")
+    _, diverge_A_st, _ = sh_(diverge_A)
+
+    diverge_B = "printf 'line1\\nline2\\nTHIRD\\n' > "
+    diverge_B = string.concat(diverge_B, dirB)
+    diverge_B = string.concat(diverge_B, "/README && ")
+    diverge_B = string.concat(diverge_B, avnsync_bin)
+    diverge_B = string.concat(diverge_B, " push ")
+    diverge_B = string.concat(diverge_B, dirB)
+    diverge_B = string.concat(diverge_B, " --author bob --log 'B edits line 3' 2>&1")
+    diverge_B_out = ""
+    diverge_B_st = 0
+    diverge_B_out, diverge_B_st, _ = sh_(diverge_B)
+
+    cat_B = "cat "
+    cat_B = string.concat(cat_B, dirB)
+    cat_B = string.concat(cat_B, "/README")
+
+    aeocha.describe(fw, "avnsync MB-I-4 — auto-merge surfacing") {
+
+        aeocha.it("round-1 prep — 2x init + A push + B pull exit 0") callback {
+            aeocha.expect_exit(fw, prep1_st, 0, "round-1 prep exit 0")
+        }
+
+        aeocha.it("dir A's line-1 push lands cleanly") callback {
+            aeocha.expect_exit(fw, diverge_A_st, 0, "A push exit 0")
+        }
+
+        aeocha.it("dir B's line-3 push succeeds via server auto-merge") callback {
+            aeocha.expect_exit(fw, diverge_B_st, 0, "B push exit 0 (not 12/OOD)")
+        }
+
+        aeocha.it("dir B's push stdout names 'auto-merged'") callback {
+            aeocha.expect_stdout_contains(fw, diverge_B_out,
+                "auto-merged",
+                "auto-merge surface line printed")
+        }
+
+        aeocha.it("dir B's local README has dir A's edit (FIRST)") callback {
+            out, _, _ = sh_(cat_B)
+            aeocha.expect_stdout_contains(fw, out, "FIRST",
+                "A's line 1 edit landed in B's local file")
+        }
+
+        aeocha.it("dir B's local README still has its own edit (THIRD)") callback {
+            out, _, _ = sh_(cat_B)
+            aeocha.expect_stdout_contains(fw, out, "THIRD",
+                "B's line 3 edit preserved through the merge")
+        }
+
+        aeocha.it("dir B's local README no longer contains the pre-merge line1") callback {
+            grep_B = "grep -c '^line1$' "
+            grep_B = string.concat(grep_B, dirB)
+            grep_B = string.concat(grep_B, "/README || true")
+            out, _, _ = sh_(grep_B)
+            aeocha.expect_stdout_contains(fw, out, "0",
+                "no `line1` line — merge write-back replaced it")
+        }
+    }
+
+    aeocha.run_summary(fw)
+}
