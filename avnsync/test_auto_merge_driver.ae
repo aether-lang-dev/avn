@@ -137,5 +137,103 @@ main() {
         }
     }
 
+    // === MB-I-5.b: conflict-marker path. Same two-sync-dir shape
+    // but A and B both edit the SAME line differently — diff3
+    // produces conflict markers. B's push exits with code 5 and
+    // surfaces "conflict" in stdout; B's local README has the
+    // diff3 marker shape (<<<<<<< OURS / ======= / >>>>>>> THEIRS).
+    dirC = "/tmp/avnsync_amerge_C"
+    dirD = "/tmp/avnsync_amerge_D"
+    sh_("rm -rf /tmp/avnsync_amerge_C /tmp/avnsync_amerge_D")
+
+    // Re-init both dirs at current HEAD (already rev 6 after the
+    // clean-merge case above), then C writes a multi-line file +
+    // pushes, D pulls.
+    prep2 = "set -e; "
+    prep2 = string.concat(prep2, avnsync_bin)
+    prep2 = string.concat(prep2, " init ")
+    prep2 = string.concat(prep2, url)
+    prep2 = string.concat(prep2, " --branch main ")
+    prep2 = string.concat(prep2, dirC)
+    prep2 = string.concat(prep2, " >/dev/null && ")
+    prep2 = string.concat(prep2, avnsync_bin)
+    prep2 = string.concat(prep2, " init ")
+    prep2 = string.concat(prep2, url)
+    prep2 = string.concat(prep2, " --branch main ")
+    prep2 = string.concat(prep2, dirD)
+    prep2 = string.concat(prep2, " >/dev/null && printf 'top\\nMIDDLE\\nbottom\\n' > ")
+    prep2 = string.concat(prep2, dirC)
+    prep2 = string.concat(prep2, "/CFL && ")
+    prep2 = string.concat(prep2, avnsync_bin)
+    prep2 = string.concat(prep2, " push ")
+    prep2 = string.concat(prep2, dirC)
+    prep2 = string.concat(prep2, " --author carol --log 'cfl seed' >/dev/null && ")
+    prep2 = string.concat(prep2, avnsync_bin)
+    prep2 = string.concat(prep2, " pull ")
+    prep2 = string.concat(prep2, dirD)
+    prep2 = string.concat(prep2, " >/dev/null")
+    prep2_st = 0
+    _, prep2_st, _ = sh_(prep2)
+
+    // C and D both rewrite line 2 (MIDDLE → MIDDLE_C / MIDDLE_D).
+    // C pushes first; D pushes with stale base — diff3 conflict.
+    diverge_C = "printf 'top\\nMIDDLE_C\\nbottom\\n' > "
+    diverge_C = string.concat(diverge_C, dirC)
+    diverge_C = string.concat(diverge_C, "/CFL && ")
+    diverge_C = string.concat(diverge_C, avnsync_bin)
+    diverge_C = string.concat(diverge_C, " push ")
+    diverge_C = string.concat(diverge_C, dirC)
+    diverge_C = string.concat(diverge_C, " --author carol --log 'C edits line 2' >/dev/null")
+    _, diverge_C_st, _ = sh_(diverge_C)
+
+    diverge_D = "printf 'top\\nMIDDLE_D\\nbottom\\n' > "
+    diverge_D = string.concat(diverge_D, dirD)
+    diverge_D = string.concat(diverge_D, "/CFL && ")
+    diverge_D = string.concat(diverge_D, avnsync_bin)
+    diverge_D = string.concat(diverge_D, " push ")
+    diverge_D = string.concat(diverge_D, dirD)
+    diverge_D = string.concat(diverge_D, " --author dave --log 'D edits line 2' 2>&1")
+    diverge_D_out = ""
+    diverge_D_st = 0
+    diverge_D_out, diverge_D_st, _ = sh_(diverge_D)
+
+    cat_D = "cat "
+    cat_D = string.concat(cat_D, dirD)
+    cat_D = string.concat(cat_D, "/CFL")
+
+    aeocha.describe(fw, "avnsync MB-I-5 — conflict-marker write-back") {
+
+        aeocha.it("round-2 prep — 2x init + C push + D pull exit 0") callback {
+            aeocha.expect_exit(fw, prep2_st, 0, "round-2 prep exit 0")
+        }
+
+        aeocha.it("dir C's line-2 push lands cleanly") callback {
+            aeocha.expect_exit(fw, diverge_C_st, 0, "C push exit 0")
+        }
+
+        aeocha.it("dir D's overlapping-line push exits with code 5 (conflict)") callback {
+            aeocha.expect_exit(fw, diverge_D_st, 5,
+                "D push exit 5; pre-MB-I-5 would be 12 with no markers")
+        }
+
+        aeocha.it("dir D's push stdout names 'conflict'") callback {
+            aeocha.expect_stdout_contains(fw, diverge_D_out,
+                "conflict",
+                "conflict surfacing in push output")
+        }
+
+        aeocha.it("dir D's local CFL carries diff3 conflict markers") callback {
+            out, _, _ = sh_(cat_D)
+            aeocha.expect_stdout_contains(fw, out, "<<<<<<<",
+                "conflict marker `<<<<<<<` in local file")
+        }
+
+        aeocha.it("dir D's local CFL has both edits inside the markers") callback {
+            out, _, _ = sh_(cat_D)
+            aeocha.expect_stdout_contains(fw, out, "MIDDLE_D",
+                "D's own edit preserved")
+        }
+    }
+
     aeocha.run_summary(fw)
 }

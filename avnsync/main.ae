@@ -1007,12 +1007,27 @@ cmd_push_() -> int {
     // a concurrent edit collides).
     new_rev, new_sha, merged_packed = client.remote_commit_finish_with_merged(cb, base, repo)
     if new_rev < 0 {
-        sqlite.close(db)
         if new_rev == 0 - 12 {
+            // MB-I-5.b — 409 with conflict-marker bodies in
+            // merged_packed (server tried auto-merge, produced
+            // diff3 conflicts). Write the markers to the sync dir
+            // so the user can resolve in place, then re-push.
+            n_conflict = 0
+            if string.length(merged_packed) > 0 {
+                n_conflict = apply_merged_packed_(sync_dir, merged_packed)
+            }
+            sqlite.close(db)
+            if n_conflict > 0 {
+                println("avnsync push: server auto-merge produced conflicts in ${n_conflict} file(s).")
+                println("  diff3 markers (<<<<<<< OURS / ======= / >>>>>>> THEIRS) written above.")
+                println("  resolve in place, then re-run `avnsync push ${sync_dir}`.")
+                return 5
+            }
             println("avnsync push: server rejected — out of date.")
             println("  run `avnsync pull ${sync_dir}` first, then push again.")
             return 12
         }
+        sqlite.close(db)
         println("avnsync push: commit failed (rc=${new_rev}).")
         return 1
     }

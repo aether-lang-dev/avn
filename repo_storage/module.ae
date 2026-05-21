@@ -3472,13 +3472,21 @@ struct Txn {
     // slots to surface in the response so the client can write the
     // merged content back to its WC.
     merged_paths: ptr
+    // MB-I-5.a: paths whose 3-way merge produced diff3 conflicts.
+    // Marker bytes (<<<<<<< OURS / ======= / >>>>>>> THEIRS) are
+    // written into the matching txn slot by merge_drifted_paths_;
+    // commit_from_body walks this list on the -12 path and emits
+    // the marker content in the 409 response body so the client
+    // can write the markers to its WC for human resolution.
+    conflict_paths: ptr
 }
 
 txn_new(base_rev: int) -> ptr {
-    // 120 bytes covers the 12-field struct (1 int + 10 ptr/string +
+    // 128 bytes covers the 13-field struct (1 int + 11 ptr/string +
     // 1 int + padding) on 64-bit. Pre-Round-272 alloc was 64 (7
-    // fields); Round 272 bumped to 96; MB-I-3.a bumped to 120.
-    raw = malloc(120)
+    // fields); Round 272 bumped to 96; MB-I-3.a bumped to 120;
+    // MB-I-5.a bumped to 128 (conflict_paths added).
+    raw = malloc(128)
     if raw == null { return null }
     t = raw as *Txn
     t.base_rev     = base_rev
@@ -3493,6 +3501,7 @@ txn_new(base_rev: int) -> ptr {
     t.merge_source_revs   = list_new()
     t.merge_verb          = MERGE_VERB_APPLIED
     t.merged_paths        = list_new()
+    t.conflict_paths      = list_new()
     return raw
 }
 
@@ -3507,6 +3516,7 @@ txn_free(t_ptr: ptr) {
     int_vec_free(t.copy_kinds)
     list_free(t.merge_source_revs)
     list_free(t.merged_paths)
+    list_free(t.conflict_paths)
     free(t_ptr)
     return
 }
@@ -3692,7 +3702,22 @@ merge_drifted_paths_(repo: string, txn: ptr, drifted: ptr,
             txn_edit_set_content_(txn, slot, merged, string.length(merged))
             t_ = txn as *Txn
             list_add_raw(t_.merged_paths, path)
-        } else {
+        }
+        if status == 1 {
+            // MB-I-5.a: also persist the conflict-marker bytes into
+            // the txn slot so commit_from_body can read them back
+            // after commit_finalise returns -12. The slot's content
+            // is replaced; rebuild_dir never sees this content (the
+            // commit doesn't land), but it lets the client write
+            // markers to its WC for human resolution.
+            txn_edit_set_content_(txn, slot, merged, string.length(merged))
+            t_ = txn as *Txn
+            list_add_raw(t_.conflict_paths, path)
+            conflicts = conflicts + 1
+        }
+        if status < 0 {
+            // Real error from srv_text_3way_merge (tmp-write fail,
+            // diff3 spawn fail). Treat as conflict — no recovery.
             conflicts = conflicts + 1
         }
         i = i + 1
@@ -3708,6 +3733,17 @@ txn_merged_paths(t_ptr: ptr) -> ptr {
     if t_ptr == null { return null }
     t = t_ptr as *Txn
     return t.merged_paths
+}
+
+// MB-I-5.a accessor: paths whose 3-way merge produced conflicts.
+// The conflict-marker bytes live in `t.contents` at the matching
+// slot (overwritten by merge_drifted_paths_ on status=1) so
+// commit_from_body can read them through txn_edit_content_data and
+// pack them into the 409 response. Empty list when no conflicts.
+txn_conflict_paths(t_ptr: ptr) -> ptr {
+    if t_ptr == null { return null }
+    t = t_ptr as *Txn
+    return t.conflict_paths
 }
 
 // ---- Merge metadata (Round 272 / Phase 1.3) -----------------------------

@@ -1563,6 +1563,14 @@ cmd_commit(argv_start: int) {
             println("avn commit: out of date — fetch and retry (avn update)")
             return 1
         }
+        if new_rev == -5 {
+            // MB-I-5.b — server attempted auto-merge but produced
+            // conflicts. The diff3 marker bodies are already written
+            // to the WC; the user resolves + recommits.
+            println("avn commit: conflict — server's 3-way merge produced markers in your file(s).")
+            println("  resolve the conflicts in place, then `avn commit` again.")
+            return 1
+        }
         if new_rev < 0 {
             println("avn commit: failed")
             return 1

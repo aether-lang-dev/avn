@@ -438,9 +438,20 @@ wc_commit(wc_root: string, author: string, logmsg: string) -> int {
     // commit. merged_packed is empty when no auto-merge happened.
     new_rev, _rev_sha, merged_packed = client.remote_commit_finish_with_merged(cb, base_url, repo)
     if new_rev == 0 - 12 {
-        // Server rejected with 409 — WC's base_rev predates HEAD and
-        // a path conflicts with an intervening commit. Pass -4 up so
-        // cmd_commit can print a distinct "out of date" message.
+        // MB-I-5.b — 409 with content means the server tried to
+        // auto-merge but produced diff3 conflicts; merged_packed
+        // carries the marker bodies. Write them to WC files so the
+        // user can resolve, and surface a distinct -5 so cmd_commit
+        // prints "conflict markers written; resolve and commit".
+        if string.length(merged_packed) > 0 {
+            wc_apply_merged_packed_(wc_root, merged_packed)
+            wc_nodelist_free(L)
+            wc_db_close(db)
+            return 0 - 5
+        }
+        // Server rejected with 409 with no content — WC's base_rev
+        // predates HEAD and a path conflict has no text-merge
+        // fallback (mkdir/delete/copy drift). Pass -4 up.
         wc_nodelist_free(L)
         wc_db_close(db)
         return 0 - 4

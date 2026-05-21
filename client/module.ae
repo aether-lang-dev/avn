@@ -922,36 +922,48 @@ post_commit_for_rev_sha_merged_(url: string, body: string,
     if resp == null { return 0 - 1, "", "" }
     status = response_status(resp)
     if status != expected_status {
+        if status == 409 {
+            // MB-I-5.b: 409 may carry a JSON body with a `conflicts`
+            // object (path→base64 of diff3-marker bodies) when the
+            // server's auto-merge produced conflicts. Reuse the
+            // merged_packed slot for it — callers distinguish via
+            // rev == -12 (vs the clean-merge success path).
+            body_str = response_body(resp)
+            conflict_packed = string.copy(parse_path_b64_object_(body_str, "conflicts"))
+            response_free(resp)
+            return 0 - 12, "", conflict_packed
+        }
         response_free(resp)
-        if status == 409 { return 0 - 12, "", "" }
         return 0 - 1, "", ""
     }
     body_str = response_body(resp)
     rev = remote_parse_rev_response(body_str)
     sha = string.copy(remote_parse_rev_sha_response(body_str))
-    merged_packed = string.copy(parse_merged_packed_(body_str))
+    merged_packed = string.copy(parse_path_b64_object_(body_str, "merged"))
     response_free(resp)
     return rev, sha, merged_packed
 }
 
-// Walk the `merged` object from a commit response body and pack
-// the (path, base64) pairs into a single string. Format:
+// Walk the named JSON-object field from a commit response body
+// (200 carries `merged`, 409+content carries `conflicts`; same
+// path→base64 shape) and pack the (path, base64) pairs into a
+// single string. Format:
 //   <path>\x01<base64>\x02<path>\x01<base64>\x02...
 // Trailing \x02 is included after the last pair for symmetric
-// tokenising on the consumer side. Returns "" when no merged
-// field, or when the field is empty {}.
-parse_merged_packed_(body: string) -> string {
+// tokenising on the consumer side. Returns "" when the named
+// field is absent or empty {}.
+parse_path_b64_object_(body: string, field: string) -> string {
     if string.length(body) == 0 { return "" }
     root, jkind, _ = json.parse_strict(body)
     if jkind != 0 { return "" }
-    jmerged, _ = json.object_get(root, "merged")
-    if jmerged == null { json.free(root); return "" }
-    n = json.object_size(jmerged)
+    jobj, _ = json.object_get(root, field)
+    if jobj == null { json.free(root); return "" }
+    n = json.object_size(jobj)
     if n == 0 { json.free(root); return "" }
     packed = ""
     i = 0
     while i < n {
-        path, val, _ = json.object_entry(jmerged, i)
+        path, val, _ = json.object_entry(jobj, i)
         if val != null {
             b64, verr = json.get_string(val)
             if string.length(verr) == 0 {

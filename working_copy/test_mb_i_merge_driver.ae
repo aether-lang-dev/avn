@@ -160,5 +160,82 @@ main() {
         }
     }
 
+    // === MB-I-5.b: avn CLI conflict-marker path ===
+    // After the clean-merge round, both WCs are at rev 6. WC1 and
+    // WC2 both edit the SAME line of a fresh file. WC1 pushes, WC2
+    // pushes with stale base — server's 3-way merge produces diff3
+    // conflicts. WC2's commit exits 1 with a "conflict" message;
+    // local file has marker bodies.
+    wc3 = "/tmp/avn_test_mbim_wc3"
+    wc4 = "/tmp/avn_test_mbim_wc4"
+    sh("rm -rf /tmp/avn_test_mbim_wc3 /tmp/avn_test_mbim_wc4")
+
+    cfl_prep = "set -e; "
+    cfl_prep = string.concat(cfl_prep, avn_bin)
+    cfl_prep = string.concat(cfl_prep, " checkout ")
+    cfl_prep = string.concat(cfl_prep, url)
+    cfl_prep = string.concat(cfl_prep, " ")
+    cfl_prep = string.concat(cfl_prep, wc3)
+    cfl_prep = string.concat(cfl_prep, " >/dev/null && ")
+    cfl_prep = string.concat(cfl_prep, avn_bin)
+    cfl_prep = string.concat(cfl_prep, " checkout ")
+    cfl_prep = string.concat(cfl_prep, url)
+    cfl_prep = string.concat(cfl_prep, " ")
+    cfl_prep = string.concat(cfl_prep, wc4)
+    cfl_prep = string.concat(cfl_prep, " >/dev/null && printf 'top\\nMIDDLE\\nbottom\\n' > ")
+    cfl_prep = string.concat(cfl_prep, wc3)
+    cfl_prep = string.concat(cfl_prep, "/CFL && cd ")
+    cfl_prep = string.concat(cfl_prep, wc3)
+    cfl_prep = string.concat(cfl_prep, " && ")
+    cfl_prep = string.concat(cfl_prep, avn_bin)
+    cfl_prep = string.concat(cfl_prep, " add CFL >/dev/null && ")
+    cfl_prep = string.concat(cfl_prep, avn_bin)
+    cfl_prep = string.concat(cfl_prep, " commit --author carol --log 'seed CFL' >/dev/null && cd ")
+    cfl_prep = string.concat(cfl_prep, wc4)
+    cfl_prep = string.concat(cfl_prep, " && ")
+    cfl_prep = string.concat(cfl_prep, avn_bin)
+    cfl_prep = string.concat(cfl_prep, " update >/dev/null")
+    cfl_prep_st = 0
+    _, cfl_prep_st, _ = sh(cfl_prep)
+
+    cfl_diverge = "cd "
+    cfl_diverge = string.concat(cfl_diverge, wc3)
+    cfl_diverge = string.concat(cfl_diverge, " && printf 'top\\nMIDDLE_3\\nbottom\\n' > CFL && ")
+    cfl_diverge = string.concat(cfl_diverge, avn_bin)
+    cfl_diverge = string.concat(cfl_diverge, " commit --author carol --log 'wc3 line 2' >/dev/null && cd ")
+    cfl_diverge = string.concat(cfl_diverge, wc4)
+    cfl_diverge = string.concat(cfl_diverge, " && printf 'top\\nMIDDLE_4\\nbottom\\n' > CFL && ")
+    cfl_diverge = string.concat(cfl_diverge, avn_bin)
+    cfl_diverge = string.concat(cfl_diverge, " commit --author dave --log 'wc4 line 2' 2>&1")
+    cfl_diverge_out = ""
+    cfl_diverge_st = 0
+    cfl_diverge_out, cfl_diverge_st, _ = sh(cfl_diverge)
+
+    aeocha.describe(fw, "MB-I phase i.5 — avn CLI conflict-marker path") {
+
+        aeocha.it("CFL prep — 2x checkout + wc3 seeds CFL + wc4 update exit 0") callback {
+            aeocha.expect_exit(fw, cfl_prep_st, 0, "CFL prep exit 0")
+        }
+
+        aeocha.it("wc4's overlapping-line commit exits non-zero") callback {
+            aeocha.expect_exit(fw, cfl_diverge_st, 1,
+                "exit 1 for conflict path (avn returns 1 on -5)")
+        }
+
+        aeocha.it("wc4's commit stdout names 'conflict'") callback {
+            aeocha.expect_stdout_contains(fw, cfl_diverge_out,
+                "conflict",
+                "conflict surfacing in commit output")
+        }
+
+        aeocha.it("wc4's local CFL carries diff3 conflict markers") callback {
+            cat_wc4 = string.concat("cat ", wc4)
+            cat_wc4 = string.concat(cat_wc4, "/CFL")
+            out, _, _ = sh(cat_wc4)
+            aeocha.expect_stdout_contains(fw, out, "<<<<<<<",
+                "conflict marker `<<<<<<<` in local file")
+        }
+    }
+
     aeocha.run_summary(fw)
 }

@@ -460,6 +460,16 @@ const KIND_NOT_FOUND      = 13   // R292 — used by handler_copy for
                                  // (404). avn-side equivalent of
                                  // std.fs.KIND_NOT_FOUND but in our
                                  // private 10+ namespace.
+const KIND_CONFLICT       = 14   // MB-I-5.a — 409 with a structured
+                                 // JSON body carrying diff3 conflict
+                                 // markers (the merged-with-markers
+                                 // bytes for the conflicting paths).
+                                 // Distinguished from KIND_OUT_OF_DATE
+                                 // so handler_commit knows the `msg`
+                                 // slot is a JSON body to emit verbatim
+                                 // rather than wrapping in
+                                 // error_response_json's {"error":...}
+                                 // envelope.
 
 // Map a commit-pipeline kind to an HTTP status code. Status mapping
 // matches the pre-R288 -N → status table 1:1 — KIND_INVALID_INPUT
@@ -467,6 +477,7 @@ const KIND_NOT_FOUND      = 13   // R292 — used by handler_copy for
 // map to 400; KIND_FORBIDDEN to 403; KIND_OUT_OF_DATE to 409;
 // KIND_OUT_OF_MEMORY and KIND_INTERNAL to 500. R292 added
 // KIND_NOT_FOUND for handler_copy's from_path-missing case (404).
+// MB-I-5.a added KIND_CONFLICT (409 with JSON body).
 status_for_kind(kind: int) -> int {
     if kind == KIND_PARSE_ERROR    { return 400 }
     if kind == KIND_OUT_OF_MEMORY  { return 500 }
@@ -475,7 +486,46 @@ status_for_kind(kind: int) -> int {
     if kind == KIND_OUT_OF_DATE    { return 409 }
     if kind == KIND_INTERNAL       { return 500 }
     if kind == KIND_NOT_FOUND      { return 404 }
+    if kind == KIND_CONFLICT       { return 409 }
     return 500
+}
+
+// MB-I-3.b/5.a helper: walk a `list` of txn-borrowed path strings
+// and build a JSON object `{"<path>":"<base64_of_slot_content>",...}`.
+// Empty list → "{}". Used twice in commit_from_body — once for the
+// merged-paths success-path body, once for the conflict-paths 409
+// body. Linear-scan per path to find its txn slot.
+build_path_b64_json_(txn: ptr, paths_list: ptr) -> string {
+    if paths_list == null { return "{}" }
+    n = list_size(paths_list)
+    if n == 0 { return "{}" }
+    out = "{"
+    i = 0
+    while i < n {
+        path = list_get_raw(paths_list, i)
+        slot = 0 - 1
+        nn = repo_storage.txn_count(txn)
+        si = 0
+        while si < nn {
+            if string.equals(repo_storage.txn_edit_path(txn, si), path) == 1 {
+                slot = si
+                si = nn
+            }
+            si = si + 1
+        }
+        if slot >= 0 {
+            data = repo_storage.txn_edit_content_data(txn, slot)
+            dlen = repo_storage.txn_edit_content_len(txn, slot)
+            b64  = openssl.crypto_b64_encode(data, dlen)
+            if i > 0 { out = string.concat(out, ",") }
+            out = string.concat(out, json_escape_string(path))
+            out = string.concat(out, ":")
+            out = string.concat(out, json_escape_string(b64))
+        }
+        i = i + 1
+    }
+    out = string.concat(out, "}")
+    return out
 }
 
 
@@ -925,47 +975,18 @@ commit_from_body(req: ptr, res: ptr, repo: string) -> (int, int, string) {
     new_rev = repo_storage.commit_finalise(repo, txn, "main", author, logmsg,
                                      use_props_sha, use_acl_sha)
 
-    // MB-I-3.b: pull the merged-content payload out of the txn before
-    // freeing it. The success-path msg carries a JSON object
-    // {"<path>":"<base64_content>",...} keyed on the paths that
-    // auto-merged. Empty "{}" when no merge happened — handler_commit
-    // detects empty and omits the `merged` field from the response.
-    merged_json_ = "{}"
+    // MB-I-3.b/5.a: pull the merged-content + conflict-content
+    // payloads out of the txn before freeing it. Two slots, same
+    // shape (path→base64 JSON object):
+    //   merged_json_   — clean 3-way merges (success path)
+    //   conflict_json_ — diff3-marker bodies (409 path)
+    merged_json_   = "{}"
+    conflict_json_ = "{}"
     if new_rev >= 1 {
-        merged_list_ = repo_storage.txn_merged_paths(txn)
-        if merged_list_ != null {
-            nm_ = list_size(merged_list_)
-            if nm_ > 0 {
-                merged_json_ = "{"
-                mi_ = 0
-                while mi_ < nm_ {
-                    mpath_ = list_get_raw(merged_list_, mi_)
-                    // Linear-scan txn slot for this path. O(N*M) where
-                    // M is the merged-paths subset of N (typically 1).
-                    mslot_ = 0 - 1
-                    nn_ = repo_storage.txn_count(txn)
-                    si_ = 0
-                    while si_ < nn_ {
-                        if string.equals(repo_storage.txn_edit_path(txn, si_), mpath_) == 1 {
-                            mslot_ = si_
-                            si_ = nn_
-                        }
-                        si_ = si_ + 1
-                    }
-                    if mslot_ >= 0 {
-                        mdata_ = repo_storage.txn_edit_content_data(txn, mslot_)
-                        mlen_  = repo_storage.txn_edit_content_len(txn, mslot_)
-                        mb64_  = openssl.crypto_b64_encode(mdata_, mlen_)
-                        if mi_ > 0 { merged_json_ = string.concat(merged_json_, ",") }
-                        merged_json_ = string.concat(merged_json_, json_escape_string(mpath_))
-                        merged_json_ = string.concat(merged_json_, ":")
-                        merged_json_ = string.concat(merged_json_, json_escape_string(mb64_))
-                    }
-                    mi_ = mi_ + 1
-                }
-                merged_json_ = string.concat(merged_json_, "}")
-            }
-        }
+        merged_json_ = build_path_b64_json_(txn, repo_storage.txn_merged_paths(txn))
+    }
+    if new_rev == 0 - 12 {
+        conflict_json_ = build_path_b64_json_(txn, repo_storage.txn_conflict_paths(txn))
     }
 
     repo_storage.txn_free(txn)
@@ -975,6 +996,16 @@ commit_from_body(req: ptr, res: ptr, repo: string) -> (int, int, string) {
     // R288 round). -12 is out-of-date; anything else negative is a
     // generic internal failure.
     if new_rev == 0 - 12 {
+        // MB-I-5.a: if the server resolved-with-conflicts, splice
+        // the conflict-marker bodies into the 409 response via the
+        // KIND_CONFLICT path. Empty object {} falls through to the
+        // plain "out of date" wire shape today's clients expect.
+        if string.equals(conflict_json_, "{}") == 0 {
+            body_409_ = "{\"error\":\"out of date — auto-merge produced conflicts; markers in response body\",\"conflicts\":"
+            body_409_ = string.concat(body_409_, conflict_json_)
+            body_409_ = string.concat(body_409_, "}")
+            return -1, KIND_CONFLICT, body_409_
+        }
         return -1, KIND_OUT_OF_DATE, "out of date — fetch and retry"
     }
     if new_rev < 0 {
@@ -1987,6 +2018,16 @@ handler_commit(req: ptr, res: ptr) {
     }
 
     new_rev, kind, msg = commit_from_body(req, res, repo)
+    if kind == KIND_CONFLICT {
+        // MB-I-5.a — msg is a pre-built JSON object body (the
+        // {"error":"...","conflicts":{path→base64}} shape). Emit
+        // it verbatim with status 409, not through
+        // svnserver_respond_error (which would re-wrap msg in its
+        // own {"error":"..."} envelope, doubling the JSON).
+        http.response_set_status(res, 409)
+        http.response_json(res, msg)
+        return
+    }
     if kind != 0 {
         // KIND_OK is 0; anything else is an error. status_for_kind
         // maps the kind to an HTTP status (400 / 403 / 409 / 500).
