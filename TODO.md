@@ -87,43 +87,61 @@ the D-branch is the blocker.
 
 - **Step 1** ✅ landed in `7457640`. Format support clean. R/Z
   fallback path tested. D-branch code present but dormant.
-- **Step 2** ⚠ partial: reproducer test landed, integration
-  tests for the D-rep round-trip / chain / missing-base remain
-  failing. Standalone-only.
-- **Step 3** ⏸ on hold. `rebuild_dir` wiring would activate the
-  D-branch — tests 1-3 still fail on the disk round-trip even
-  with A3's @aether opt-in (commit `80131d4`), so the wiring
-  would still produce data-loss for any directory written as a
-  delta. Cannot land yet.
+- **Step 2** ✅ landed (commits `80131d4` + `b0c19ee`). All four
+  test cases (in-memory, round-trip, 3-deep chain, missing base,
+  self-tuning fallback) pass. `repo_storage/.tests-rep_delta.ae`
+  is in the top-level aggregator.
+- **Step 3** ⏸ ready-to-go. `rebuild_dir` wiring — switch
+  directory-blob writes from `rep_write_blob` to
+  `rep_write_blob_delta` against the nearest prior directory
+  version. Read side proven correct; activation is purely
+  encode-side.
 
 ### Progress 2026-05-21
 
-A3 (binary-string extern boundary) — upstream-resolved via the
-per-param `@aether string` annotation. Adopted in commit
-`80131d4`:
+**A3 unblock + disk round-trip lands** (commits `80131d4`,
+`b0c19ee`). Three coupled fixes resolved the on-disk D-rep
+chain:
 
-  - Test 0 (in-memory xdelta+svndiff cross-module pair) PASSES.
-    Cross-module svndiff_decode_apply now preserves binary
-    content through the AetherString header.
-  - Test 1-3 (disk round-trip through the D-rep envelope) STILL
-    FAIL. The corruption lives elsewhere in the
-    encode→write→read→decode chain — not the cross-module
-    boundary that A3 covered.
+  1. `@aether string` annotation on cross-module svndiff externs
+     (A3 fix, aether 0.116.0). Preserves AetherString header
+     end-to-end across `repo_storage→delta` extern boundary.
 
-While here, surfaced a long-standing test-design bug:
-`svndiff_decode_apply` returns `(decoded_bytes, status)` where
-status=1 = success. The old test was asserting `out_len == b2_len`
-(comparing status to length) and always failing regardless of
-binary correctness. Fixed in `80131d4` to check both
-status==1 AND `string.length(out)==b2_len`.
+  2. Status-vs-length confusion in `rep_read_decoded`'s D-branch.
+     `svndiff_decode_apply` returns (decoded, status) where
+     status=1 means success. Code was comparing status to
+     `uncompressed_size` and always returning empty regardless
+     of binary correctness. Now checks both status AND
+     `string.length(out) == uncompressed_size`.
 
-### When the remaining blocker clears
+  3. `util.slice` produces a plain malloc'd `char*` (no
+     AetherString magic header). Receiver's
+     `string.char_at` / `string.length` then strlen-truncate at
+     the first embedded NUL. svndiff byte 4 is 0x00 so the
+     decoder was seeing only 4 bytes. New
+     `util.slice_bin(s, s_len, start, end)` builds the slice via
+     bytes.new + bytes.copy_from_string + bytes.finish so the
+     returned AetherString carries the magic.
 
-Next: diagnose what's still wrong with the on-disk round-trip.
-Likely candidates: util.concat / fs.write_binary on the encoded
-body, rep_read_decoded's payload slicing, rep_read_blob's
-recursive base lookup. Add a smaller-scoped reproducer that
-isolates encode→write→read (no recursion) to narrow.
+While here, fixed an analogous test-design bug in
+`test_rep_delta.ae` test 0 — was asserting `out_len == b2_len`
+(status vs length).
+
+### Step 3 next moves
+
+Switch `rebuild_dir`'s directory-blob write from
+`rep_write_blob(...)` to `rep_write_blob_delta(..., prev_dir_sha,
+prev_dir_data, prev_dir_len)`. Decision points:
+
+- "Nearest prior directory version" — for the SAME path in the
+  parent revision. Lookup via `resolve_sha(repo, prev_rev_root,
+  dir_path)`.
+- Fallback: when no prior version exists (new dir),
+  `rep_write_blob_delta` already self-tunes to raw/zlib via the
+  D-vs-plain size check at line 2727.
+- Performance: every directory write now does an extra
+  `resolve_sha` and `rep_read_blob` for the prior. Could cache
+  per-commit; defer until profiling shows a problem.
 
 ### Hypothetical follow-ons (deferred — file when one becomes load-bearing)
 
