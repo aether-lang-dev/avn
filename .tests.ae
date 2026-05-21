@@ -79,4 +79,5 @@ main() {
     build.dep(b, "avnsync/.tests-basic.ae")
     build.dep(b, "avnsync/.tests-auto_merge.ae")
     build.dep(b, "avnsync/.tests-watch.ae")
+    build.dep(b, "avnsync/.tests-watch_fastpath.ae")
 }

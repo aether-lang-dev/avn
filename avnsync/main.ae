@@ -1260,22 +1260,27 @@ cmd_sync_() -> int {
     return cmd_push_()
 }
 
-// AvnSync v2 step 1 — watch-mode skeleton. Polling-loop scaffold:
-// invokes cmd_sync_ at a configurable interval until SIGINT (Ctrl-C
-// from the OS kills the process; no explicit signal handler needed
-// since cmd_sync_'s per-cycle resources are reclaimed at process
-// exit).
+// AvnSync v2 step 1 — watch-mode. Hybrid long-poll + polling:
 //
-// Exponential backoff on push failures: starting at the configured
-// interval, doubling on each non-zero exit up to a 5-minute cap.
-// Resets on success. Stops chattering when the server is down — the
-// cap means a long-down server only retries every 5 min, not every
-// 30 s.
+//   - Run cmd_sync_() each cycle.
+//   - Between cycles, long-poll the server's /await-change
+//     endpoint with timeout=interval_sec. On HEAD movement, the
+//     server responds within ~250 ms — the next sync fires
+//     immediately. On timeout (no remote movement), sync fires
+//     at the configured cadence as a fallback (catches local
+//     edits the server can't see yet).
+//   - On long-poll error (pre-await-change server, transport
+//     hiccup), fall back to plain sleep — never worse than
+//     pure-polling mode.
 //
-// Inotify / kqueue / ReadDirectoryChangesW are deferred to step 2
-// (when std.fs.watch lands upstream). Today's poll-based shape is
-// fine for the canonical AvnSync workflow (interactive user edits,
-// O(seconds) feedback acceptable).
+// Exponential backoff on cmd_sync_ failure: starting at the
+// configured interval, doubling on each non-zero exit up to a
+// 5-minute cap. Resets on success. Stops chattering when the
+// server is down — the cap means a long-down server only retries
+// every 5 min, not every 30 s.
+//
+// Ctrl-C kills the process; the per-cycle resources are reclaimed
+// at exit, no explicit signal handler needed.
 cmd_watch_() -> int {
     n = aether_args_count()
     if n < 3 {
@@ -1307,11 +1312,23 @@ cmd_watch_() -> int {
         return 1
     }
 
+    // Read base + repo once at watch start — they're stable for
+    // the life of the sync dir. parent_rev gets re-read per cycle
+    // (cmd_sync_ advances it).
+    db, oerr = sqlite.open(db_path)
+    if string.length(oerr) > 0 {
+        println("avnsync watch: sqlite open failed: ${oerr}")
+        return 1
+    }
+    base = meta_get_(db, "base")
+    repo = meta_get_(db, "repo")
+    sqlite.close(db)
+
     base_ms     = interval_sec * 1000
     backoff_ms  = base_ms
     backoff_cap = 5 * 60 * 1000   // 5 min
 
-    println("avnsync watch: ${sync_dir} (interval ${interval_sec}s; Ctrl-C to stop)")
+    println("avnsync watch: ${sync_dir} (interval ${interval_sec}s, long-poll fast-path; Ctrl-C to stop)")
 
     cycle = 0
     while 1 == 1 {
@@ -1329,8 +1346,40 @@ cmd_watch_() -> int {
             backoff_ms = backoff_ms * 2
             if backoff_ms > backoff_cap { backoff_ms = backoff_cap }
             println("avnsync watch: cycle ${cycle} exited rc=${rc}; backing off to ${backoff_ms}ms")
+            sleep(backoff_ms)
+            // Skip the long-poll on backoff — the server may be
+            // down. Plain sleep + retry sync next iteration.
+            continue
         }
-        sleep(backoff_ms)
+
+        // Long-poll fast path. Re-read parent_rev (cmd_sync_
+        // updated it) so the server can compare against the
+        // freshest rev we know about.
+        db2, oerr2 = sqlite.open(db_path)
+        last_rev = 0
+        if string.length(oerr2) == 0 {
+            pr_str = meta_get_(db2, "parent_rev")
+            if string.length(pr_str) > 0 {
+                pr, _ = string.to_int(pr_str)
+                last_rev = pr
+            }
+            sqlite.close(db2)
+        }
+        _rev, _sha, moved = client.remote_await_change(base, repo,
+                                                       last_rev, interval_sec)
+        if moved < 0 {
+            // Transport error, pre-await-change server, OR the
+            // long-poll's curl got SIGTERM'd. Sleep a short retry
+            // window — keeps SIGTERM-to-exit latency tight while
+            // still throttling against a flapping server. (A
+            // full-interval sleep here would gate Ctrl-C exit on
+            // interval_sec.)
+            sleep(1000)
+        }
+        // moved == 0 or 1: either the server told us HEAD moved
+        // (proceed to sync immediately) or the long-poll timed
+        // out at ~interval_sec. Both paths loop back to cmd_sync_
+        // — no extra sleep needed.
     }
     return 0
 }

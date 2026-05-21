@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Paul Hammant
+//
+// AvnSync v2 step-1.b — long-poll fast path. Spin `avnsync watch
+// <dirB> --interval 30` (a deliberately huge poll interval); push
+// a file from dirA's avn client; verify dirB picks it up within
+// ~3 s. Without the long-poll fast path, dirB would wait up to
+// 30 s on the next plain cycle — the test would fail.
+
+import contrib.aeocha
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+argv_new() -> { return list_new() }
+argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
+
+sh_(cmd: string) {
+    a = argv_new()
+    argv_push(a, "-c")
+    argv_push(a, cmd)
+    out, st, err = os.run_capture("/bin/bash", a, null)
+    return out, st, err
+}
+
+main() {
+    fw = aeocha.init()
+    avnsync_bin = os_getenv("AVNSYNC_DRIVER_BIN")
+    avn_bin     = os_getenv("AVN_BIN")
+    port        = os_getenv("AVNSYNC_FP_PORT")
+    url         = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
+
+    dirB = "/tmp/avnsync_fp_dirB"
+    wc   = "/tmp/avnsync_fp_avn_wc"
+
+    sh_("rm -rf /tmp/avnsync_fp_dirB /tmp/avnsync_fp_avn_wc /tmp/avnsync_fp_watch.log")
+
+    // Init the avnsync dir for B (the watcher).
+    init = avnsync_bin
+    init = string.concat(init, " init ")
+    init = string.concat(init, url)
+    init = string.concat(init, " --branch main ")
+    init = string.concat(init, dirB)
+    init = string.concat(init, " >/dev/null")
+    _, init_st, _ = sh_(init)
+
+    // Background the watcher with --interval 30 (a poll cycle that
+    // would force B to wait 30 s without the long-poll fast path).
+    // Push a file from a separate avn working copy ~0.5 s in,
+    // wait 3 s total, then kill the watcher.
+    run = "${avnsync_bin} watch ${dirB} --interval 30 > /tmp/avnsync_fp_watch.log 2>&1 & W=$!; "
+    run = string.concat(run, "sleep 0.5; ")
+    run = string.concat(run, "rm -rf ${wc} && ${avn_bin} checkout ${url} ${wc} >/dev/null && ")
+    run = string.concat(run, "cd ${wc} && echo 'fastpath probe' > FPFILE && ${avn_bin} add FPFILE >/dev/null && ")
+    run = string.concat(run, "${avn_bin} commit --author fp --log 'fastpath probe' >/dev/null; ")
+    run = string.concat(run, "sleep 3; kill $W 2>/dev/null; wait $W 2>/dev/null; echo DONE")
+    // Substitute interpolation manually so the shell vars survive.
+    run_full = "rm -rf "
+    run_full = string.concat(run_full, wc)
+    run_full = string.concat(run_full, " && ")
+    run_full = string.concat(run_full, avnsync_bin)
+    run_full = string.concat(run_full, " watch ")
+    run_full = string.concat(run_full, dirB)
+    run_full = string.concat(run_full, " --interval 30 > /tmp/avnsync_fp_watch.log 2>&1 & W=$!; sleep 0.5; ")
+    run_full = string.concat(run_full, avn_bin)
+    run_full = string.concat(run_full, " checkout ")
+    run_full = string.concat(run_full, url)
+    run_full = string.concat(run_full, " ")
+    run_full = string.concat(run_full, wc)
+    run_full = string.concat(run_full, " >/dev/null && cd ")
+    run_full = string.concat(run_full, wc)
+    run_full = string.concat(run_full, " && echo 'fastpath probe' > FPFILE && ")
+    run_full = string.concat(run_full, avn_bin)
+    run_full = string.concat(run_full, " add FPFILE >/dev/null && ")
+    run_full = string.concat(run_full, avn_bin)
+    run_full = string.concat(run_full, " commit --author fp --log 'fastpath probe' >/dev/null; sleep 3; kill $W 2>/dev/null; wait $W 2>/dev/null; echo DONE > /tmp/avnsync_fp_done.txt")
+    _, run_st, _ = sh_(run_full)
+
+    // Closure-friendly cat commands (avoid outer-scope string
+    // capture alongside int — closure-typer bug).
+    cat_done    = "cat /tmp/avnsync_fp_done.txt"
+    cat_fpfile  = string.concat("cat ", string.concat(dirB, "/FPFILE"))
+
+    aeocha.describe(fw, "avnsync watch — long-poll fast path") {
+
+        aeocha.it("init exits 0") callback {
+            aeocha.expect_exit(fw, init_st, 0, "init exit 0")
+        }
+
+        aeocha.it("background pipeline ran to completion") callback {
+            out, _, _ = sh_(cat_done)
+            aeocha.expect_stdout_contains(fw, out, "DONE",
+                "DONE marker present — watcher backgrounded, commit ran, kill landed")
+        }
+
+        aeocha.it("dirB has FPFILE within 3 s window — fast path worked") callback {
+            // Without the long-poll fast path, --interval 30 means
+            // dirB's first cycle is at ~0s, second at ~30s. The
+            // commit landed at ~0.5s; if dirB didn't pick it up
+            // before our 3s kill, this assertion fails.
+            out, _, _ = sh_(cat_fpfile)
+            aeocha.expect_stdout_contains(fw, out, "fastpath probe",
+                "FPFILE arrived in dirB within 3s — long-poll fired")
+        }
+    }
+
+    aeocha.run_summary(fw)
+}

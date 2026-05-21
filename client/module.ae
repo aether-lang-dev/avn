@@ -1014,6 +1014,48 @@ parse_path_b64_object_(body: string, field: string) -> string {
 // wc_commit uses this so it can write the merged bytes back to
 // the WC after a stale-WC commit that the server resolved with
 // a clean 3-way text merge.
+// AvnSync-watch fast path: long-poll the server's
+// `/await-change` endpoint, returning (rev, sha, moved) where
+// moved=1 means HEAD advanced past `since`, moved=0 means the
+// poll timed out unchanged, and moved=-1 signals an HTTP error
+// (transport failure, 404 from a pre-await-change server, etc.)
+// — the caller falls back to plain polling on -1.
+//
+// `timeout_sec` is forwarded to the server; the server clamps it
+// to [0, 300]. The HTTP transport timeout sits well above that
+// so we don't drop the connection mid-poll.
+remote_await_change(base_url: string, repo_name: string,
+                    since: int, timeout_sec: int) -> (int, string, int) {
+    url = string.concat(base_url, "/repos/")
+    url = string.concat(url, repo_name)
+    url = string.concat(url, "/await-change?since=")
+    url = string.concat(url, string.from_int(since))
+    url = string.concat(url, "&timeout=")
+    url = string.concat(url, string.from_int(timeout_sec))
+    body = get_200(url)
+    if string.length(body) == 0 {
+        return 0 - 1, "", 0 - 1   // transport error / non-200
+    }
+    rev = remote_parse_rev_response(body)
+    sha = string.copy(remote_parse_rev_sha_response(body))
+    moved = parse_moved_response_(body)
+    return rev, sha, moved
+}
+
+// Pull "moved":<0|1> out of the await-change response body.
+// Returns -1 if absent / unparseable (treated as transport error
+// upstream).
+parse_moved_response_(body: string) -> int {
+    if string.length(body) == 0 { return 0 - 1 }
+    root, jkind, _ = json.parse_strict(body)
+    if jkind != 0 { return 0 - 1 }
+    jm, _ = json.object_get(root, "moved")
+    if jm == null { json.free(root); return 0 - 1 }
+    v = json.get_int(jm)
+    json.free(root)
+    return v
+}
+
 remote_commit_finish_with_merged(cb_ptr: ptr, base_url: string,
                                  repo_name: string) -> (int, string, string, string) {
     if cb_ptr == null { return 0 - 1, "", "", "" }
