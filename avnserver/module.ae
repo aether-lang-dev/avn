@@ -1590,6 +1590,10 @@ svnserver_dispatch(req: ptr, res: ptr, _user_data: ptr) {
         handler_log(req, res)
         return
     }
+    if string.equals(tail, "/await-change") == 1 {
+        handler_await_change(req, res, name)
+        return
+    }
     _rev_tail, rev_match = string.strip_prefix(tail, "/rev/")
     if rev_match == 1 {
         handle_repo_rev(req, res)
@@ -2246,6 +2250,132 @@ handler_info(req: ptr, res: ptr) {
 
 // Error emitter is a C shim (svnserver_respond_error in shim.c);
 // Aether just calls through.
+
+
+// =============================================================================
+// avnserver/handler_await_change.ae
+// =============================================================================
+//
+// Long-poll endpoint for the "did the repo move?" fast path. Used
+// by `avnsync watch` to react to remote commits within seconds
+// instead of waiting for the next poll cycle (default 30 s).
+//
+//   GET /repos/{name}/await-change?since=R[&timeout=N]
+//
+//     since   the rev the client last knows about. If
+//             repos_head_rev(repo) > since, respond immediately.
+//             0 = "I haven't seen any rev" (also responds
+//             immediately if any rev exists).
+//     timeout seconds to wait if HEAD == since. Clamped to
+//             [0, 300]. Default 30.
+//
+//   Response (always JSON, always 200 for both move + timeout):
+//     {"rev":N,"rev_sha":"...","moved":1}   HEAD moved past `since`
+//     {"rev":N,"rev_sha":"...","moved":0}   timeout — HEAD unchanged
+//                                            (N is the current head)
+//
+// The moved flag lets the client distinguish "fire a sync now"
+// (moved=1) from "the long-poll just expired, keep watching"
+// (moved=0). Either way the response carries enough state for the
+// client to skip a redundant /info round-trip.
+//
+// Polling resolution is 250 ms (1/4-second granularity). Coarser
+// than condvar-wakeup but adds no shared state; the server's
+// per-request thread just sleeps and re-checks repos_head_rev.
+
+extern aether_sleep_ms(ms: int)
+
+const AWAIT_POLL_MS    = 250
+const AWAIT_TIMEOUT_DEFAULT = 30
+const AWAIT_TIMEOUT_CAP     = 300
+
+handler_await_change(req: ptr, res: ptr, name: string) {
+    repo = svnserver_find_repo_path(name)
+    if string.length(repo) == 0 {
+        svnserver_respond_error(res, 404, "no such repo")
+        return
+    }
+
+    qs = http.request_query(req)
+    since   = await_qs_int_(qs, "since",   0)
+    timeout = await_qs_int_(qs, "timeout", AWAIT_TIMEOUT_DEFAULT)
+    if timeout < 0 { timeout = 0 }
+    if timeout > AWAIT_TIMEOUT_CAP { timeout = AWAIT_TIMEOUT_CAP }
+
+    head_now = repos.repos_head_rev(repo)
+    if head_now > since {
+        sha_ = repos.repos_rev_blob_sha(repo, head_now)
+        svnserver_respond_json_ok(res, await_response_(head_now, sha_, 1))
+        return
+    }
+
+    // Long-poll loop. Sleep AWAIT_POLL_MS at a time, re-check
+    // head_rev. Returns the moment HEAD advances OR the timeout
+    // budget is exhausted.
+    budget_ms = timeout * 1000
+    elapsed_  = 0
+    while elapsed_ < budget_ms {
+        aether_sleep_ms(AWAIT_POLL_MS)
+        elapsed_ = elapsed_ + AWAIT_POLL_MS
+        h2 = repos.repos_head_rev(repo)
+        if h2 > since {
+            sha_2 = repos.repos_rev_blob_sha(repo, h2)
+            svnserver_respond_json_ok(res, await_response_(h2, sha_2, 1))
+            return
+        }
+    }
+
+    // Timeout — HEAD didn't move. Return the current state with
+    // moved=0 so the client can compare its own `since` and decide
+    // whether to keep watching.
+    head_final = repos.repos_head_rev(repo)
+    sha_final  = repos.repos_rev_blob_sha(repo, head_final)
+    svnserver_respond_json_ok(res, await_response_(head_final, sha_final, 0))
+}
+
+// {"rev":N,"rev_sha":"<sha>","moved":<0|1>}
+await_response_(rev: int, sha: string, moved: int) -> string {
+    out = "{\"rev\":"
+    out = string.concat(out, string.from_int(rev))
+    out = string.concat(out, ",\"rev_sha\":")
+    out = string.concat(out, json_escape_string(sha))
+    out = string.concat(out, ",\"moved\":")
+    out = string.concat(out, string.from_int(moved))
+    return string.concat(out, "}")
+}
+
+// Parse a single query-string key's int value. Tolerates absent
+// key (returns default) and non-numeric value (returns default).
+// Walks "k1=v1&k2=v2&…" — no URL-decoding because both expected
+// values (since, timeout) are bare integers.
+await_qs_int_(qs: string, key: string, default_: int) -> int {
+    if string.length(qs) == 0 { return default_ }
+    needle = string.concat(key, "=")
+    needle_n = string.length(needle)
+    qs_n = string.length(qs)
+    // Try at position 0, then after each '&'.
+    pos = 0
+    while pos < qs_n {
+        if pos + needle_n <= qs_n {
+            if string.equals(string.substring(qs, pos, pos + needle_n), needle) == 1 {
+                val_start = pos + needle_n
+                val_end = string.index_of_from(qs, "&", val_start)
+                if val_end < 0 { val_end = qs_n }
+                if val_end <= val_start { return default_ }
+                val_str = string.substring(qs, val_start, val_end)
+                if string.try_int(val_str) == 1 {
+                    return string.get_int(val_str)
+                }
+                return default_
+            }
+        }
+        // Skip to next "&" + 1
+        next_amp = string.index_of_from(qs, "&", pos)
+        if next_amp < 0 { return default_ }
+        pos = next_amp + 1
+    }
+    return default_
+}
 
 
 // =============================================================================

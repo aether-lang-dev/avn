@@ -1,0 +1,131 @@
+// Driver test for the long-poll endpoint
+// `GET /repos/{name}/await-change?since=R&timeout=N`. Three cases:
+//
+//   - since < HEAD          → respond immediately with moved=1
+//   - since == HEAD, no commit during timeout → moved=0
+//   - since == HEAD, commit DURING the long-poll → moved=1 within
+//     the wake-up budget (250 ms poll resolution)
+
+import contrib.aeocha
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+argv_new() -> { return list_new() }
+argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
+
+sh(cmd: string) -> {
+    argv = argv_new()
+    argv_push(argv, "-c")
+    argv_push(argv, cmd)
+    out, status, err = os.run_capture("/bin/bash", argv, null)
+    return out, status, err
+}
+
+main() {
+    fw = aeocha.init()
+    avn_bin = os_getenv("AVN_BIN")
+    port    = os_getenv("TEST_AWAIT_PORT")
+    rest    = string.concat("http://127.0.0.1:", string.concat(port, "/repos/demo"))
+
+    // Tee outputs to files so closures can cat them — closure-
+    // typer mistypes outer-scope strings captured alongside ints
+    // (see avn LLM.md).
+    case1_file = "/tmp/avn_await_c1.out"
+    case2_file = "/tmp/avn_await_c2.out"
+    case3_file = "/tmp/avn_await_c3.out"
+    sh("rm -f /tmp/avn_await_c1.out /tmp/avn_await_c2.out /tmp/avn_await_c3.out /tmp/avn_await_t2.tmp /tmp/avn_await_t3.tmp")
+
+    // Case 1: since=2, HEAD=3 (seed). Should respond immediately
+    // with moved=1, rev=3. The URL is single-quoted because `&`
+    // would otherwise background-fork the shell command.
+    case1 = "curl -s '"
+    case1 = string.concat(case1, rest)
+    case1 = string.concat(case1, "/await-change?since=2&timeout=10' > ")
+    case1 = string.concat(case1, case1_file)
+    _, _, _ = sh(case1)
+
+    // Case 2: since=3 (matches HEAD), short timeout. Should wait
+    // ~timeout seconds then respond moved=0.
+    case2 = "/usr/bin/time -f '%e' curl -s '"
+    case2 = string.concat(case2, rest)
+    case2 = string.concat(case2, "/await-change?since=3&timeout=2' > ")
+    case2 = string.concat(case2, case2_file)
+    case2 = string.concat(case2, " 2>/tmp/avn_await_t2.tmp")
+    _, _, _ = sh(case2)
+
+    // Case 3: since=3, longer timeout, BUT we commit during the
+    // long-poll (background a `curl + commit` chain). Should
+    // respond moved=1 quickly after the commit lands. The base
+    // URL for the client is the avn-style "host/demo".
+    base = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
+    wc   = "/tmp/avn_test_await_wc"
+    pre_commit = "rm -rf "
+    pre_commit = string.concat(pre_commit, wc)
+    pre_commit = string.concat(pre_commit, " && ")
+    pre_commit = string.concat(pre_commit, avn_bin)
+    pre_commit = string.concat(pre_commit, " checkout ")
+    pre_commit = string.concat(pre_commit, base)
+    pre_commit = string.concat(pre_commit, " ")
+    pre_commit = string.concat(pre_commit, wc)
+    pre_commit = string.concat(pre_commit, " >/dev/null")
+    _, prep_st, _ = sh(pre_commit)
+
+    // Background a commit that fires ~0.5s into the await-change.
+    // Capture the await-change body. /usr/bin/time prints elapsed
+    // seconds to stderr — redirect to /tmp/avn_await_t3.tmp.
+    case3 = "( sleep 0.5 && cd "
+    case3 = string.concat(case3, wc)
+    case3 = string.concat(case3, " && echo 'await-change probe' > NEWF && ")
+    case3 = string.concat(case3, avn_bin)
+    case3 = string.concat(case3, " add NEWF >/dev/null && ")
+    case3 = string.concat(case3, avn_bin)
+    case3 = string.concat(case3, " commit --author await --log 'await probe' >/dev/null ) & ")
+    case3 = string.concat(case3, "/usr/bin/time -f '%e' curl -s '")
+    case3 = string.concat(case3, rest)
+    case3 = string.concat(case3, "/await-change?since=3&timeout=10' > ")
+    case3 = string.concat(case3, case3_file)
+    case3 = string.concat(case3, " 2>/tmp/avn_await_t3.tmp; wait")
+    _, _, _ = sh(case3)
+
+    // Closure-friendly cat-command strings.
+    cat_c1 = string.concat("cat ", case1_file)
+    cat_c2 = string.concat("cat ", case2_file)
+    cat_c3 = string.concat("cat ", case3_file)
+
+    aeocha.describe(fw, "avnserver /await-change long-poll endpoint") {
+
+        aeocha.it("prep — checkout completed") callback {
+            aeocha.expect_exit(fw, prep_st, 0, "checkout exit 0")
+        }
+
+        aeocha.it("since<HEAD → returns immediately with moved=1") callback {
+            out, _, _ = sh(cat_c1)
+            aeocha.expect_stdout_contains(fw, out, "\"rev\":3",
+                "rev=3 (seed HEAD)")
+            aeocha.expect_stdout_contains(fw, out, "\"moved\":1",
+                "moved=1 (immediate)")
+        }
+
+        aeocha.it("since==HEAD, no commit → moved=0 after timeout") callback {
+            out, _, _ = sh(cat_c2)
+            aeocha.expect_stdout_contains(fw, out, "\"moved\":0",
+                "moved=0 (timeout fired)")
+            aeocha.expect_stdout_contains(fw, out, "\"rev\":3",
+                "rev still 3 (unchanged)")
+        }
+
+        aeocha.it("commit during long-poll → moved=1 with new rev") callback {
+            out, _, _ = sh(cat_c3)
+            aeocha.expect_stdout_contains(fw, out, "\"moved\":1",
+                "moved=1 — woke up on commit")
+            aeocha.expect_stdout_contains(fw, out, "\"rev\":4",
+                "rev advanced to 4")
+        }
+    }
+
+    aeocha.run_summary(fw)
+}

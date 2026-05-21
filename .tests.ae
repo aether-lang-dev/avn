@@ -22,6 +22,7 @@ main() {
     build.dep(b, "avnserver/.tests-put.ae")
     build.dep(b, "avnserver/.tests-read_only.ae")
     build.dep(b, "avnserver/.tests-replica.ae")
+    build.dep(b, "avnserver/.tests-await_change.ae")
 
     // avn — all 10 tests on SDK fixtures, one .tests-<tag>.ae each.
     build.dep(b, "avn/.tests-acl.ae")
