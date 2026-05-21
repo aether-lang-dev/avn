@@ -387,5 +387,6 @@ this doc is meant to prevent.
   exact synchronous-quorum needs (branch head update, ACL change,
   merge-ledger insert) so we know what shape of consensus library
   to require.
-- `replica-staleness-bound.md` — for Class 1, formalise the SLA
-  on read staleness (see Step 4 above for the expected contract).
+- ~~`replica-staleness-bound.md` — for Class 1, formalise the SLA
+  on read staleness.~~ **DONE** — see
+  [`replica-staleness-bound.md`](./replica-staleness-bound.md).
