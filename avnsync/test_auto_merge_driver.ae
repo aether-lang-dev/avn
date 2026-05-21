@@ -233,6 +233,15 @@ main() {
             aeocha.expect_stdout_contains(fw, out, "MIDDLE_D",
                 "D's own edit preserved")
         }
+
+        aeocha.it("avnsync status surfaces dir D's CFL as C (conflict)") callback {
+            status_D = avnsync_bin
+            status_D = string.concat(status_D, " status ")
+            status_D = string.concat(status_D, dirD)
+            out, _, _ = sh_(status_D)
+            aeocha.expect_stdout_contains(fw, out, "C CFL",
+                "status line shows C for conflict-markered file")
+        }
     }
 
     aeocha.run_summary(fw)

@@ -567,7 +567,19 @@ cmd_status_() -> int {
                         clean_n = clean_n + 1
                     }
                     if string.equals(cur_hash, local_hash) == 0 {
-                        println("  M ${path}")
+                        // MB-I-5 follow-up: a file containing diff3
+                        // conflict markers (`<<<<<<< ` at column 0 of
+                        // any line) is the result of a server-side
+                        // auto-merge that produced conflicts and was
+                        // written back via apply_merged_packed_.
+                        // Surface as `C` so the user knows resolve-
+                        // in-place is the next step, not the generic
+                        // "modified-since-last-push" M shape.
+                        if has_conflict_markers_(content) == 1 {
+                            println("  C ${path}")
+                        } else {
+                            println("  M ${path}")
+                        }
                         modified_n = modified_n + 1
                     }
                 }
@@ -600,10 +612,27 @@ cmd_status_() -> int {
     sqlite.close(db)
 
     println("")
-    println("  ${clean_n} clean · ${modified_n} modified (M) · ${deleted_n} deleted (D) · ${new_n} untracked (?)")
+    println("  ${clean_n} clean · ${modified_n} modified (M/C) · ${deleted_n} deleted (D) · ${new_n} untracked (?)")
     if modified_n + deleted_n + new_n == 0 {
         println("  nothing to push.")
     }
+    return 0
+}
+
+// MB-I-5 follow-up: does `content` look like a file that carries
+// diff3 conflict markers? Returns 1 if `<<<<<<< ` appears at column
+// 0 of any line (file start, or right after a newline), 0 otherwise.
+// The trailing space matches diff3's emitted shape
+// (`<<<<<<< OURS` / `<<<<<<< MINE` / etc.).
+has_conflict_markers_(content: string) -> int {
+    marker = "<<<<<<< "
+    if string.length(content) < 8 { return 0 }
+    // File start.
+    if string.equals(string.substring(content, 0, 8), marker) == 1 { return 1 }
+    // After any newline.
+    nl_marker = "\n<<<<<<< "
+    idx = string.index_of(content, nl_marker)
+    if idx >= 0 { return 1 }
     return 0
 }
 
