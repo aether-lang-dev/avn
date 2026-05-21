@@ -28,7 +28,7 @@
 // inputs may carry embedded NULs — we must not strlen them.
 
 exports (
-    concat, slice, pack_le32,
+    concat, slice, slice_bin, pack_le32,
     int_vec_new, int_vec_count, int_vec_get, int_vec_set, int_vec_add, int_vec_free,
     io_write_atomic, io_write_header_and_body, io_mkdir_p,
     io_read_file, io_file_size,
@@ -87,6 +87,35 @@ slice(s: string, s_len: int,
     if end < start { end = start }
     if end > s_len { end = s_len }
     return string.substring_n(s, s_len, start, end)
+}
+
+// Binary-safe slice. `slice()` above bottoms out in
+// `string.substring_n`, which returns a plain malloc'd `char*` with
+// no AetherString magic header. That's fine for text — but on
+// binary content (embedded NULs) the receiver's `string.char_at` /
+// `string.length` fall back to strlen and truncate at the first
+// NUL. `slice_bin` builds the result via bytes.new + bytes.finish
+// so the returned AetherString carries the magic and the explicit
+// length survives across extern boundaries — see the delta-dir-
+// storage step-3 disk-round-trip path (rep_read_decoded → svndiff
+// chain), which was returning empty output before this primitive.
+slice_bin(s: string, s_len: int,
+          start: int, end: int) -> string {
+    if start < 0 { start = 0 }
+    if end < start { end = start }
+    if end > s_len { end = s_len }
+    n = end - start
+    if n == 0 { return "" }
+    buf = bytes.new(n + 1)
+    if buf == null { return "" }
+    // bytes.copy_from_string takes (dst, dst_off, src, src_len) —
+    // but it copies from the start of `src`. We need a slice
+    // starting at `start`. Build a temporary substring_n result
+    // first (binary-safe in storage, just length-broken in
+    // reporting), then copy n bytes from it.
+    tmp = string.substring_n(s, s_len, start, end)
+    bytes.copy_from_string(buf, 0, tmp, n)
+    return bytes.finish(buf, n)
 }
 
 // Pack a 32-bit value little-endian into a 4-byte AetherString.

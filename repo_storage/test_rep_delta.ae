@@ -179,6 +179,13 @@ test_roundtrip_(repo: string) {
     tag = rep_tag_byte(repo, sha2)
     fails = fails + expect_int("rt: sha2 tag is 'D'", tag, 68)
 
+    // Bare sha1 (the raw base) round-trips cleanly — confirms the
+    // R-rep read path independently of the D-rep decode logic. If
+    // this is wrong, the failure in the D-test below would compound.
+    back1 = repo_storage.rep_read_blob(repo, sha1)
+    fails = fails + expect_int("rt: rep_read_blob(sha1) length",
+                                 string.length(back1), string.length(b1))
+
     // Read back via rep_read_blob — must equal b2 bytes.
     back = repo_storage.rep_read_blob(repo, sha2)
     fails = fails + expect_str("rt: rep_read_blob(sha2) == b2", back, b2)

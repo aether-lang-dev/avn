@@ -2834,14 +2834,27 @@ rep_read_decoded(repo: string, sha: string, uncompressed_size: int) -> string {
         diff_off = sep + 1
         diff_len = payload_len - diff_off
         if diff_len <= 0 { return "" }
-        diff = util.slice(payload, payload_len, diff_off, payload_len)
+        // util.slice_bin wraps the slice in an AetherString with the
+        // magic header so the @aether-annotated extern boundary
+        // preserves binary content (substring_n alone returns a plain
+        // char* without magic; receiver's string.char_at then
+        // strlen-truncates at the first embedded NUL — the svndiff
+        // header byte 4 is 0x00, so the decoder would see only 4
+        // bytes of input).
+        diff = util.slice_bin(payload, payload_len, diff_off, payload_len)
         // Recursive — base may itself be a D rep, chain walks.
         base = rep_read_blob(repo, base_sha)
         base_len_actual = string.length(base)
         if base_len_actual == 0 { return "" }
-        out, out_len = svndiff_decode_apply(diff, diff_len,
-                                            base, base_len_actual)
-        if out_len != uncompressed_size { return "" }
+        out, out_status = svndiff_decode_apply(diff, diff_len,
+                                               base, base_len_actual)
+        // svndiff_decode_apply returns (decoded_bytes, status) —
+        // status=1 means success, status=0 means parse failure.
+        // The string's length must match the rep_cache row's
+        // uncompressed_size; mismatch indicates corruption between
+        // encode and decode (off-by-one, truncation, etc).
+        if out_status != 1 { return "" }
+        if string.length(out) != uncompressed_size { return "" }
         return out
     }
     return ""
