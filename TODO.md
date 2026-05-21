@@ -538,29 +538,59 @@ is now unblocked end-to-end.
   3. **Multi-sync-dir** — picker/list of paired dirs at top of the
      window. Each item drills down to the file-list view.
 
-  4. **Live state** — wire the watch daemon's state changes into
-     the `ui_state` cells so the file list re-renders on disk
-     change without a manual refresh.
+  4. **Tray icon** — drop a `tray_icon` block in the GUI's
+     `main.ae` with state-driven icons (idle / syncing /
+     dirty / conflict) via `tray_set_icon_for_state` and a
+     `tray_set_menu` for `Open / Sync now / Pause / Quit`. Left-
+     click opens the main window; menu activates the matching
+     action. Use `app_run_headless` for the daemon-only flavour
+     (no main window, tray only).
+     Linux: real SNI tray works out of the box. macOS / Win32:
+     registry-only stubs for now (per the aether-ui TODO); the
+     same DSL block still compiles + the AetherUIDriver routes
+     fire, so we can test cross-platform headless without
+     waiting on the native delivery.
 
-  5. **AetherUIDriver tests** — same shape as the existing
+  5. **Desktop notifications** — wire `notify_full(title, body,
+     icon, tag) { callback }` into the sync events that warrant
+     surfacing: push-conflict, pull-conflict, sustained-push-
+     failure (after N retries), "first sync complete after
+     pause". Use the `tag` slot keyed on `<repo-key>-<event-
+     type>` so a follow-up event for the same repo replaces in
+     place rather than stacking. Click callback opens the
+     conflict pane in the GUI window.
+     Linux: real libnotify when `pkg-config --exists libnotify`.
+     macOS / Win32: registry-only stubs; AetherUIDriver routes
+     fire on every platform for headless testing.
+
+  6. **Live state** — wire the watch daemon's state changes into
+     the `ui_state` cells so the file list re-renders on disk
+     change without a manual refresh. Cross-wires with step 4
+     (tray-icon-for-state) and step 5 (notification on
+     conflict transitions).
+
+  7. **AetherUIDriver tests** — same shape as the existing
      `avnsync/test_basic_driver.ae`, but the binary-under-test
      is the GUI process and the assertion mechanism is HTTP to
      `localhost:AETHER_UI_TEST_PORT`. Cases: init flow, file-list
      reflects local edit, push-button triggers commit, conflict
-     state surfaces in the row's badge.
+     state surfaces in the row's badge, tray click toggles main
+     window, tray menu items fire, notification on conflict
+     fires + click opens conflict pane.
 
-  6. **Cross-platform CI** — Linux first (matches v1). macOS and
+  8. **Cross-platform CI** — Linux first (matches v1). macOS and
      Windows are zero-source-change for aether-ui-side code; the
-     work is build/CI plumbing.
+     work is build/CI plumbing. Tray + notification native
+     delivery is a known per-backend TODO upstream; the GUI
+     itself + AetherUIDriver tests work everywhere.
 
 Out-of-scope for v2 (queued for v3 or upstream-asks):
 
-- macOS / Win32 native tray + notifications. Linux works via
+- macOS / Win32 *native* tray + notifications. Linux works via
   aether-ui's real backends; Mac/Win still registry-only. The
   AetherUIDriver routes work cross-platform so headless tests
   pass everywhere; native delivery is a follow-up the aether-ui
   team has on their TODO.
-- Desktop notifications (waiting on aether-ui).
 - Auto-commit-message templating / heuristics.
 - GraphQL-style remote query (covered separately in TODO §Q1-3).
 
