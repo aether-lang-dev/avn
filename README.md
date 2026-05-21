@@ -29,6 +29,7 @@ Full phase map and feature matrix: **[PORT_STATUS.md](./PORT_STATUS.md)**.
 | `avn` | Client CLI: `checkout`, `status`, `add`, `rm`, `cp`, `mv`, `commit`, `update`, `revert`, `diff`, `log`, `cat`, `ls`, `info`, `propset`/`get`/`del`/`list`, `merge`, `branch create`/`list`, `switch`, `blame`, `verify` |
 | `avnserver` | Read/write HTTP server. JSON for metadata, base64 for bytes over JSON, raw bytes for cat. |
 | `avnadmin` | Repository admin: `create`, `dump`, `load` (our own portable dump format; not reference-avn compatible by design). |
+| `avnsync` | Filesystem-sync client — Dropbox-shape pairing of a local directory with a server branch. `init` / `status` / `pull` / `push` / `sync` / `watch`. Server-side 3-way auto-merge (MB-I) handles concurrent non-overlap edits cleanly. See [avnsync/README.md](./avnsync/README.md). |
 | `avn-seed` | Test-only helper that populates a repo with a known tree across three commits. |
 
 ## Quickstart
@@ -185,6 +186,9 @@ working_copy/   working copy: db, pristine, checkout, status,
                 cp/mv, props, merge.
 avn/            the avn CLI.
 avnadmin/       avnadmin CLI (create/dump/load).
+avnsync/        filesystem-sync client (Dropbox-shape pairing of a
+                local dir with a server branch). MIT-licensed
+                subtree — see avnsync/LICENSE and avnsync/README.md.
 ffi/            third-party FFI bindings (openssl).
 ```
 
@@ -208,3 +212,8 @@ Portions copyright Apache Subversion project contributors (2001-2026).
 ```
 
 The `libsvn_*/` C tree retains its original Apache-2.0 headers verbatim.
+
+**Exception: the `avnsync/` subtree is MIT-licensed**, copyright 2026
+Paul Hammant — see [avnsync/LICENSE](./avnsync/LICENSE). MIT is GPL-
+and Apache-2.0-compatible, so AvnSync can keep importing the
+Apache-2.0 client / working_copy / util modules without friction.
