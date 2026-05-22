@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Paul Hammant
+//
+// avnsync-tray — a system-tray companion for the avnsync daemon.
+// AvnSync v2 step 4 (first cut). Built on aether-ui's tray surface
+// (StatusNotifierItem on Linux; AppKit / Win32 backends are
+// registry-only stubs today but the same DSL + AetherUIDriver
+// routes work everywhere).
+//
+// Tray menu:
+//   Sync now   — shell out to `avnsync sync <dir>` once
+//   Pull       — `avnsync pull <dir>`
+//   Push       — `avnsync push <dir>`
+//   Quit       — exit the tray app
+//
+// The tray shells out to the `avnsync` binary rather than linking
+// the avnsync sync logic directly — avnsync's commands live in its
+// main.ae (not a library module yet), and the shell-out keeps this
+// companion decoupled from avnsync's internals. The binary path is
+// $AVNSYNC_BIN (default "avnsync" on PATH).
+//
+// Build via avnsync_gui/build.sh (aether-ui's link line is GTK4 +
+// platform sources, which aeb's aether.program builder doesn't
+// model cleanly — see avnsync_gui/README.md). Headless smoke:
+//   AETHER_UI_HEADLESS=1 AETHER_UI_TEST_PORT=9241 ./avnsync-tray <dir>
+
+import aether_ui
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern aether_args_count() -> int
+extern aether_args_get(index: int) -> string
+extern println(s: string)
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+// Run `avnsync <verb> <sync_dir>` and print a one-line result. The
+// callbacks below each build their own (verb, dir) so the only
+// outer-scope captures are strings — sidesteps the aetherc
+// closure-typer's int+string mixed-capture bug (see avn LLM.md).
+run_avnsync_(avnsync_bin: string, verb: string, sync_dir: string) -> int {
+    argv = list_new()
+    list_add_raw(argv, verb)
+    list_add_raw(argv, sync_dir)
+    out, st, err = os.run_capture(avnsync_bin, argv, null)
+    if string.length(err) > 0 {
+        println("avnsync-tray: ${verb} spawn error: ${err}")
+        return 0 - 1
+    }
+    println("avnsync-tray: ${verb} exit ${st}")
+    return st
+}
+
+main() {
+    sync_dir = ""
+    if aether_args_count() >= 2 { sync_dir = aether_args_get(1) }
+    if string.length(sync_dir) == 0 {
+        println("usage: avnsync-tray <sync-dir>")
+        println("  (set $AVNSYNC_BIN if the avnsync binary isn't on PATH)")
+        return 1
+    }
+
+    avnsync_bin = os_getenv("AVNSYNC_BIN")
+    if avnsync_bin == null { avnsync_bin = "avnsync" }
+    if string.length(avnsync_bin) == 0 { avnsync_bin = "avnsync" }
+
+    // Menu labels are single words so the AetherUIDriver's
+    // `/menu/activate?label=…` route (which doesn't URL-decode the
+    // query value) can drive them in headless tests. Whitespace
+    // labels like "Sync now" would arrive as "Sync%20now" and miss.
+    m = aether_ui.menu("AvnSync")
+    aether_ui.menu_item(m, "Sync") callback {
+        run_avnsync_(avnsync_bin, "sync", sync_dir)
+    }
+    aether_ui.menu_item(m, "Pull") callback {
+        run_avnsync_(avnsync_bin, "pull", sync_dir)
+    }
+    aether_ui.menu_item(m, "Push") callback {
+        run_avnsync_(avnsync_bin, "push", sync_dir)
+    }
+    aether_ui.menu_separator(m)
+    aether_ui.menu_item(m, "Quit") callback {
+        println("avnsync-tray: quit")
+    }
+
+    tray = aether_ui.tray_icon("avnsync") callback {
+        // Left-click triggers a sync, matching the menu item.
+        run_avnsync_(avnsync_bin, "sync", sync_dir)
+    }
+    aether_ui.tray_set_tooltip(tray, "AvnSync — ${sync_dir}")
+    aether_ui.tray_set_menu(tray, m)
+
+    // AetherUIDriver hook for headless CI. When AETHER_UI_TEST_PORT
+    // is set, expose /tray + /tray/{id}/menu/activate so the test
+    // can drive the menu items and assert the shell-outs fire. The
+    // env var carries the actual port to bind (not just an
+    // enable flag) so the test harness picks a free one.
+    test_port = os_getenv("AETHER_UI_TEST_PORT")
+    if test_port != null {
+        port_n = 9241
+        if string.try_int(test_port) == 1 { port_n = string.get_int(test_port) }
+        dummy = aether_ui.root_vstack(0)
+        aether_ui.enable_test_server(port_n, dummy)
+        println("avnsync-tray: AetherUIDriver listening on ${port_n} (tray + menu)")
+    }
+
+    aether_ui.app_run_headless()
+    return 0
+}

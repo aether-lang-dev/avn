@@ -1,0 +1,4 @@
+# Build artifacts — produced by build.sh / aether-ui-build.
+avnsync-tray
+avnsync-tray.c
+*.c
