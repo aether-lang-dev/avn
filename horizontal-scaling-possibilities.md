@@ -290,11 +290,9 @@ process and issue `PRAGMA journal_mode=WAL;` — persists in the
 file header thereafter. Not surfacing this as required today
 since no one is running replicas yet.
 
-### Step 3 — `std.http.proxy` front-door config example
+### Step 3 — `std.http.proxy` front-door ⚠ BLOCKED on upstream
 
-The proxy library already exists upstream (see
-`docs/proxy-libraries.md` in aether-lang). The Class-1 deployment
-shape is:
+The Class-1 deployment shape wants this front door:
 
 ```
                      ┌─────────────────────────┐
@@ -312,17 +310,46 @@ client ─────HTTP────▶│ std.http.proxy front │
                            (one)
 ```
 
-A small Aether program built on `std.http.proxy.upstream_pool_new`
-configures the pool and rule table. `GET /repos/*/info` always
-routes to the primary because the head_rev it reports gates client
-commits — a replica's slightly stale view here would let stale-
-WC commits slip past R286 CAS. Everything else (logs, cats,
-blames, blobs) goes to whichever replica has lowest current load
-(weighted-RR or least-conns; the proxy lib has both).
+**Blocker (found 2026-05-22)**: `std.http.proxy.mount` routes by
+**path prefix only** — no HTTP-method awareness, no per-request
+upstream selector. Every avn endpoint lives under `/repos/`, and
+the read/write discriminator is the *method* (GET vs POST/PUT/
+DELETE), not the path. So a single `/repos/` mount can't split
+reads from writes:
 
-**Effort**: one ~150-line `avnproxy/.build.ae` + `main.ae`. No
-changes to avn itself. File against the proxy lib's example
-inventory.
+- pool = {primary, replicas} → writes hit a `--read-only` replica
+  → 405.
+- pool = {primary only} → reads don't fan out → no scaling.
+
+The basic client helpers (`http_get_raw` / `http_post_raw` / …)
+could hand-roll a method-aware forwarder, but they don't forward
+arbitrary request headers (`X-Svnae-User`, `Svn-Branch`,
+`Svn-Based-On`, `Content-Encoding: x-lzf`) — which avn writes
+depend on. The reverse-proxy middleware forwards headers
+correctly but only routes by prefix. Neither path gives
+method-aware routing **and** header preservation.
+
+Filed upstream as
+`aether/std-http-proxy-method-aware-routing-needed.md` with three
+option shapes; preferred fix is a **per-request upstream-selector
+callback** (`mount_with_selector`) so the avn-side selector can
+express the full table (method split + `GET .../info` carve-out)
+in one host function while header-forwarding stays the
+middleware's job.
+
+**Degenerate fallback available today**:
+`proxy.mount_simple(server, "/", primary_url, timeout)` — a
+single-upstream pass-through to the primary. Correct + header-
+preserving, gives a stable front-door endpoint, but no read
+fanout. Build it only if someone needs the single entry point
+before the selector lands; it delivers none of the Class-1
+read-scaling value on its own, so it's not worth a commit yet.
+
+When the selector ships: one ~40-line `avnproxy/main.ae` —
+two pools (primary, replica-RR), one selector function
+(`method ∈ {POST,PUT,DELETE} or path ends "/info" → primary;
+else replica pool`), one `mount_with_selector`. No changes to
+avn itself.
 
 ### Step 4 — replica-staleness SLA doc (`replica-staleness-bound.md`)
 
