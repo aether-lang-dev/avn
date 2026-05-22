@@ -1,0 +1,131 @@
+// Copyright 2026 Paul Hammant (portions).
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+//
+// avnproxy — Class-1 horizontal-scaling front door for avnserver.
+// See ../horizontal-scaling-possibilities.md (Class 1, step 3).
+//
+// Routes one front-door port across a write primary + N read
+// replicas (each a `--read-only` avnserver sharing the primary's
+// on-disk repo via SQLite WAL):
+//
+//   GET  /repos/{r}/info        → primary   (head_rev gates the
+//                                            client's next-commit
+//                                            R286 CAS, so it must be
+//                                            the freshest value —
+//                                            never a stale replica)
+//   GET / HEAD  (everything else) → replica pool (load-balanced)
+//   POST / PUT / DELETE          → primary   (writes)
+//
+// Built on std.http.proxy's method-aware routing (v0.177.0:
+// `mount_match` + `mount_methods`). Mounts are first-match-wins,
+// so the `/repos/:repo/info` carve-out is registered before the
+// general GET→replica mount.
+//
+// Usage:
+//   avnproxy <listen-port> <primary-url> [replica-url ...]
+//
+//   avnproxy 8080 http://10.0.0.1:9000 \
+//                 http://10.0.0.2:9000 \
+//                 http://10.0.0.3:9000
+//
+// With no replica URLs, reads fall back to the primary (degenerate
+// single-upstream pass-through — correct, but no read fan-out).
+
+import std.string
+import std.http
+import std.http.proxy
+
+extern aether_args_count() -> int
+extern aether_args_get(index: int) -> string
+extern http_server_create(port: int) -> ptr
+
+main() {
+    argc = aether_args_count()
+    if argc < 3 {
+        println("usage: avnproxy <listen-port> <primary-url> [replica-url ...]")
+        println("  e.g. avnproxy 8080 http://127.0.0.1:9000 http://127.0.0.1:9001")
+        exit(2)
+    }
+
+    port_str = aether_args_get(1)
+    if string.try_int(port_str) == 0 {
+        println("avnproxy: listen-port must be an integer, got '${port_str}'")
+        exit(2)
+    }
+    port_n = string.get_int(port_str)
+    primary_url = aether_args_get(2)
+
+    // Primary pool — one upstream, the write server.
+    primary_pool = proxy.upstream_pool_new("round_robin", 30, 0, 0)
+    if primary_pool == 0 {
+        println("avnproxy: failed to create primary pool")
+        exit(1)
+    }
+    perr = proxy.upstream_add(primary_pool, primary_url, 1)
+    if string.length(perr) > 0 {
+        println("avnproxy: primary upstream_add failed: ${perr}")
+        exit(1)
+    }
+
+    // Replica pool — every URL after the primary. Least-connections
+    // so a slow replica sheds load to its siblings. If no replicas
+    // were given, the replica pool IS the primary (reads route
+    // there too — degenerate single-host, no fan-out).
+    replica_pool = proxy.upstream_pool_new("least_conn", 30, 0, 0)
+    if replica_pool == 0 {
+        println("avnproxy: failed to create replica pool")
+        exit(1)
+    }
+    n_replicas = 0
+    i = 3
+    while i < argc {
+        rurl = aether_args_get(i)
+        rerr = proxy.upstream_add(replica_pool, rurl, 1)
+        if string.length(rerr) > 0 {
+            println("avnproxy: replica upstream_add('${rurl}') failed: ${rerr}")
+            exit(1)
+        }
+        n_replicas = n_replicas + 1
+        i = i + 1
+    }
+    if n_replicas == 0 {
+        // No replicas — point the read pool at the primary so reads
+        // still resolve. Documented degenerate mode.
+        _re = proxy.upstream_add(replica_pool, primary_url, 1)
+        println("avnproxy: no replicas given — reads will hit the primary (no fan-out)")
+    }
+
+    server = http_server_create(port_n)
+    if server == 0 {
+        println("avnproxy: failed to create server on port ${port_n}")
+        exit(1)
+    }
+
+    // Mount order is first-match-wins. The /info carve-out (GET to
+    // primary) must precede the general GET→replica mount, else a
+    // GET /repos/{r}/info would match the broader replica rule and
+    // a client could read a stale head_rev for its commit CAS.
+    opts_info  = proxy.opts_new()
+    opts_read  = proxy.opts_new()
+    opts_write = proxy.opts_new()
+
+    e1 = proxy.mount_match(server, "/repos/:repo/info", primary_pool, opts_info, "GET")
+    if string.length(e1) > 0 { println("avnproxy: mount /info failed: ${e1}"); exit(1) }
+
+    e2 = proxy.mount_methods(server, "/", replica_pool, opts_read, "GET,HEAD")
+    if string.length(e2) > 0 { println("avnproxy: mount reads failed: ${e2}"); exit(1) }
+
+    e3 = proxy.mount_methods(server, "/", primary_pool, opts_write, "POST,PUT,DELETE")
+    if string.length(e3) > 0 { println("avnproxy: mount writes failed: ${e3}"); exit(1) }
+
+    println("avnproxy: listening on :${port_n}")
+    println("  primary  → ${primary_url}")
+    println("  replicas → ${n_replicas} (reads load-balanced; GET /info pinned to primary)")
+
+    serr = http.server_start(server)
+    if string.length(serr) > 0 {
+        println("avnproxy: server start failed: ${serr}")
+        exit(1)
+    }
+}

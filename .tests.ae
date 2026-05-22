@@ -24,6 +24,9 @@ main() {
     build.dep(b, "avnserver/.tests-replica.ae")
     build.dep(b, "avnserver/.tests-await_change.ae")
 
+    // avnproxy — Class-1 front door (read/write split via std.http.proxy).
+    build.dep(b, "avnproxy/.tests-proxy.ae")
+
     // avn — all 10 tests on SDK fixtures, one .tests-<tag>.ae each.
     build.dep(b, "avn/.tests-acl.ae")
     build.dep(b, "avn/.tests-acl_cp_follow.ae")

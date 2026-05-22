@@ -1,0 +1,108 @@
+// Class-1 front-door integration test. Three backends — a write
+// primary, a --read-only replica (shared repo, WAL), and avnproxy
+// in front — exercised end-to-end through the proxy port. Verifies
+// the avn client can checkout (reads) + commit (write) entirely
+// via the proxy, with method/path routing sending writes + GET
+// /info to the primary and other reads to the replica.
+
+import contrib.aeocha
+import std.os
+import std.os (os_getenv)
+import std.string
+
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
+
+argv_new() -> { return list_new() }
+argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
+
+sh(cmd: string) -> {
+    argv = argv_new()
+    argv_push(argv, "-c")
+    argv_push(argv, cmd)
+    out, status, err = os.run_capture("/bin/bash", argv, null)
+    return out, status, err
+}
+
+main() {
+    fw = aeocha.init()
+    avn_bin   = os_getenv("AVN_BIN")
+    proxy_port = os_getenv("PROXY_PORT")
+
+    // Everything the client does goes through the proxy URL.
+    proxy_url  = string.concat("http://127.0.0.1:", string.concat(proxy_port, "/demo"))
+    proxy_rest = string.concat("http://127.0.0.1:", string.concat(proxy_port, "/repos/demo"))
+    wc = "/tmp/avn_test_proxy_wc"
+
+    // Checkout (reads via proxy) + edit + commit (POST via proxy).
+    prep = "rm -rf "
+    prep = string.concat(prep, wc)
+    prep = string.concat(prep, " && ")
+    prep = string.concat(prep, avn_bin)
+    prep = string.concat(prep, " checkout ")
+    prep = string.concat(prep, proxy_url)
+    prep = string.concat(prep, " ")
+    prep = string.concat(prep, wc)
+    prep = string.concat(prep, " >/dev/null && cd ")
+    prep = string.concat(prep, wc)
+    prep = string.concat(prep, " && echo 'via the proxy' > PROXYFILE && ")
+    prep = string.concat(prep, avn_bin)
+    prep = string.concat(prep, " add PROXYFILE >/dev/null && ")
+    prep = string.concat(prep, avn_bin)
+    prep = string.concat(prep, " commit --author proxytest --log 'commit through avnproxy'")
+    _, prep_st, _ = sh(prep)
+
+    // Probe strings (closures capture only these — closure-typer).
+    info_status = "curl -s -o /dev/null -w '%{http_code}' "
+    info_status = string.concat(info_status, proxy_rest)
+    info_status = string.concat(info_status, "/info")
+
+    log_status = "curl -s -o /dev/null -w '%{http_code}' "
+    log_status = string.concat(log_status, proxy_rest)
+    log_status = string.concat(log_status, "/log")
+
+    cat_proxyfile = avn_bin
+    cat_proxyfile = string.concat(cat_proxyfile, " cat ")
+    cat_proxyfile = string.concat(cat_proxyfile, proxy_url)
+    cat_proxyfile = string.concat(cat_proxyfile, " PROXYFILE")
+
+    info_body = "curl -s "
+    info_body = string.concat(info_body, proxy_rest)
+    info_body = string.concat(info_body, "/info")
+
+    aeocha.describe(fw, "avnproxy Class-1 front door — reads + writes via one port") {
+
+        aeocha.it("checkout + commit through the proxy succeed") callback {
+            // checkout = reads (info→primary, rev/cat→replica),
+            // commit = POST→primary. All via the single proxy port.
+            aeocha.expect_exit(fw, prep_st, 0,
+                "checkout+add+commit via proxy exit 0")
+        }
+
+        aeocha.it("GET /info through proxy returns 200") callback {
+            out, _, _ = sh(info_status)
+            aeocha.expect_stdout_contains(fw, out, "200", "info 200 (→ primary)")
+        }
+
+        aeocha.it("GET /log through proxy returns 200") callback {
+            out, _, _ = sh(log_status)
+            aeocha.expect_stdout_contains(fw, out, "200", "log 200 (→ replica)")
+        }
+
+        aeocha.it("GET /info through proxy reports the post-commit HEAD (rev 4)") callback {
+            // The write (rev 4) went to the primary via POST; GET
+            // /info is pinned to the primary, so it sees rev 4.
+            out, _, _ = sh(info_body)
+            aeocha.expect_stdout_contains(fw, out, "\"head\":4",
+                "primary HEAD advanced to 4, visible via proxy /info")
+        }
+
+        aeocha.it("the committed file is readable through the proxy") callback {
+            out, _, _ = sh(cat_proxyfile)
+            aeocha.expect_stdout_contains(fw, out, "via the proxy",
+                "PROXYFILE content served back through the proxy")
+        }
+    }
+
+    aeocha.run_summary(fw)
+}

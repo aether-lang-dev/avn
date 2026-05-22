@@ -290,9 +290,32 @@ process and issue `PRAGMA journal_mode=WAL;` — persists in the
 file header thereafter. Not surfacing this as required today
 since no one is running replicas yet.
 
-### Step 3 — `std.http.proxy` front-door ⚠ BLOCKED on upstream
+### Step 3 — `std.http.proxy` front-door ✅ LANDED (`avnproxy/`)
 
-The Class-1 deployment shape wants this front door:
+**Unblocked + shipped.** The upstream ask
+(`aether/std-http-proxy-method-aware-routing-needed.md`) landed in
+aether **v0.177.0**: `proxy.mount_methods` (method-predicate
+mounts) + `proxy.mount_match` (method + route-pattern, e.g.
+`/repos/:repo/info`). The CHANGELOG even uses avn's `/info`
+carve-out as the worked example — implemented straight off the
+ask.
+
+`avnproxy/` is the front door, built on those:
+
+```
+mount_match  (server, "/repos/:repo/info", primary_pool, opts, "GET")          # carve-out FIRST
+mount_methods(server, "/",                 replica_pool, opts, "GET,HEAD")      # other reads → replicas
+mount_methods(server, "/",                 primary_pool, opts, "POST,PUT,DELETE")  # writes → primary
+```
+
+`avnproxy <listen-port> <primary-url> [replica-url ...]`. No
+replicas → reads fall back to the primary (degenerate, noted at
+startup). 5-case integration test (`avnproxy/.tests-proxy.ae`)
+spins primary + `--read-only` replica + avnproxy and drives an
+avn client through the proxy end-to-end (checkout reads + commit
+write + read-back). See `avnproxy/README.md`.
+
+The original (now-historical) design sketch:
 
 ```
                      ┌─────────────────────────┐
@@ -310,46 +333,19 @@ client ─────HTTP────▶│ std.http.proxy front │
                            (one)
 ```
 
-**Blocker (found 2026-05-22)**: `std.http.proxy.mount` routes by
-**path prefix only** — no HTTP-method awareness, no per-request
-upstream selector. Every avn endpoint lives under `/repos/`, and
-the read/write discriminator is the *method* (GET vs POST/PUT/
-DELETE), not the path. So a single `/repos/` mount can't split
-reads from writes:
-
-- pool = {primary, replicas} → writes hit a `--read-only` replica
-  → 405.
-- pool = {primary only} → reads don't fan out → no scaling.
-
-The basic client helpers (`http_get_raw` / `http_post_raw` / …)
-could hand-roll a method-aware forwarder, but they don't forward
-arbitrary request headers (`X-Svnae-User`, `Svn-Branch`,
-`Svn-Based-On`, `Content-Encoding: x-lzf`) — which avn writes
-depend on. The reverse-proxy middleware forwards headers
-correctly but only routes by prefix. Neither path gives
-method-aware routing **and** header preservation.
-
-Filed upstream as
-`aether/std-http-proxy-method-aware-routing-needed.md` with three
-option shapes; preferred fix is a **per-request upstream-selector
-callback** (`mount_with_selector`) so the avn-side selector can
-express the full table (method split + `GET .../info` carve-out)
-in one host function while header-forwarding stays the
-middleware's job.
-
-**Degenerate fallback available today**:
-`proxy.mount_simple(server, "/", primary_url, timeout)` — a
-single-upstream pass-through to the primary. Correct + header-
-preserving, gives a stable front-door endpoint, but no read
-fanout. Build it only if someone needs the single entry point
-before the selector lands; it delivers none of the Class-1
-read-scaling value on its own, so it's not worth a commit yet.
-
-When the selector ships: one ~40-line `avnproxy/main.ae` —
-two pools (primary, replica-RR), one selector function
-(`method ∈ {POST,PUT,DELETE} or path ends "/info" → primary;
-else replica pool`), one `mount_with_selector`. No changes to
-avn itself.
+**History**: when this step was first scoped (2026-05-22),
+`std.http.proxy.mount` routed by path prefix only — every avn
+endpoint lives under `/repos/`, so a single mount couldn't split
+reads (→ replicas) from writes (→ primary) by HTTP method, and
+the basic client helpers that could hand-roll method routing
+don't forward avn's request headers (`X-Svnae-User`, `Svn-Branch`,
+`Content-Encoding: x-lzf`). Filed as
+`aether/std-http-proxy-method-aware-routing-needed.md`; the
+aether team shipped `mount_methods` + `mount_match` in v0.177.0
+(method-predicate + method-and-route-pattern mounts), which is
+what `avnproxy/` now uses. The header-forwarding stays the
+reverse-proxy middleware's job, so the avn side is just three
+mount calls.
 
 ### Step 4 — replica-staleness SLA doc (`replica-staleness-bound.md`)
 
