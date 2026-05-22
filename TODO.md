@@ -727,18 +727,24 @@ is now unblocked end-to-end.
   3. **Multi-sync-dir** — picker/list of paired dirs at top of the
      window. Each item drills down to the file-list view.
 
-  4. **Tray icon** — drop a `tray_icon` block in the GUI's
-     `main.ae` with state-driven icons (idle / syncing /
-     dirty / conflict) via `tray_set_icon_for_state` and a
-     `tray_set_menu` for `Open / Sync now / Pause / Quit`. Left-
-     click opens the main window; menu activates the matching
-     action. Use `app_run_headless` for the daemon-only flavour
-     (no main window, tray only).
-     Linux: real SNI tray works out of the box. macOS / Win32:
-     registry-only stubs for now (per the aether-ui TODO); the
-     same DSL block still compiles + the AetherUIDriver routes
-     fire, so we can test cross-platform headless without
-     waiting on the native delivery.
+  4. **Tray icon** — **FIRST CUT SHIPPED** (`avnsync_gui/`, commit
+     76948f3). Tray-only `app_run_headless` flavour: `tray_icon`
+     + `tray_set_menu` with Sync / Pull / Push / Quit; menu items
+     + left-click shell out to the `avnsync` binary. Built by
+     `avnsync_gui/build.sh` (aether-ui's link line, not aeb — see
+     that dir's README). Headless test (`test.sh`) 7/7 via the
+     AetherUIDriver. Linux SNI tray real; macOS/Win32 stubs +
+     driver routes fire.
+     Still queued on top:
+       - state-driven icons (`tray_set_icon_for_state` with
+         idle/syncing/dirty/conflict) — deferred: the action
+         callbacks would capture a `ui_state` int handle alongside
+         the string sync_dir/bin, tripping the closure-typer
+         int+string mixed-capture bug. Needs a refactor or the
+         upstream typer fix first.
+       - Pause / Resume menu toggle.
+       - Embedded watch loop (today the tray is action-only, no
+         background polling — the user clicks Sync/Pull/Push).
 
   5. **Desktop notifications** — wire `notify_full(title, body,
      icon, tag) { callback }` into the sync events that warrant

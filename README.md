@@ -189,6 +189,9 @@ avnadmin/       avnadmin CLI (create/dump/load).
 avnsync/        filesystem-sync client (Dropbox-shape pairing of a
                 local dir with a server branch). MIT-licensed
                 subtree — see avnsync/LICENSE and avnsync/README.md.
+avnsync_gui/    system-tray companion for avnsync, built on
+                aether-ui (GTK4 / SNI). MIT-licensed. Built by its
+                own build.sh, not aeb — see avnsync_gui/README.md.
 ffi/            third-party FFI bindings (openssl).
 ```
 

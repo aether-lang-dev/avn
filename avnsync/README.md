@@ -212,9 +212,11 @@ Tracked in the main avn [TODO.md](../TODO.md) under "AvnSync v2".
 - v1.x — MB-I auto-merge / conflict markers / binary safety: **shipped**
 - v2 step 1 — `avnsync watch` polling loop: **shipped**
 - v2 step 1.b — long-poll fast path via server `/await-change`: **shipped**
-- v2 step 2 — GUI binary via [aether-ui](../../aether-ui/): **queued**
-- v2 step 4 — tray icon (state-driven idle/syncing/dirty/conflict
-  glyphs, "sync now / pause / quit" menu): **queued**
+- v2 step 4 — tray icon (Sync / Pull / Push / Quit menu, shells
+  out to the avnsync binary): **first cut shipped** — see
+  [../avnsync_gui/](../avnsync_gui/README.md). State-driven icon,
+  pause/resume, and an embedded watch loop are queued on top.
+- v2 step 2 — full GUI window (status list + per-file state): **queued**
 - v2 step 5 — desktop notifications via libnotify: **queued**
 
 ## Licensing
