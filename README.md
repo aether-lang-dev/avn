@@ -30,6 +30,7 @@ Full phase map and feature matrix: **[PORT_STATUS.md](./PORT_STATUS.md)**.
 | `avnserver` | Read/write HTTP server. JSON for metadata, base64 for bytes over JSON, raw bytes for cat. |
 | `avnadmin` | Repository admin: `create`, `dump`, `load` (our own portable dump format; not reference-avn compatible by design). |
 | `avnsync` | Filesystem-sync client — Dropbox-shape pairing of a local directory with a server branch. `init` / `status` / `pull` / `push` / `sync` / `watch`. Server-side 3-way auto-merge (MB-I) handles concurrent non-overlap edits cleanly. See [avnsync/README.md](./avnsync/README.md). |
+| `avnproxy` | Class-1 horizontal-scaling front door: one port fans reads to `--read-only` replicas and writes (+ `GET /info`) to the write primary, all sharing one repo via SQLite WAL. See [avnproxy/README.md](./avnproxy/README.md). |
 | `avn-seed` | Test-only helper that populates a repo with a known tree across three commits. |
 
 ## Quickstart
@@ -192,6 +193,9 @@ avnsync/        filesystem-sync client (Dropbox-shape pairing of a
 avnsync_gui/    system-tray companion for avnsync, built on
                 aether-ui (GTK4 / SNI). MIT-licensed. Built by its
                 own build.sh, not aeb — see avnsync_gui/README.md.
+avnproxy/       Class-1 scaling front door — read/write-splitting
+                reverse proxy over std.http.proxy. See
+                avnproxy/README.md.
 ffi/            third-party FFI bindings (openssl).
 ```
 
