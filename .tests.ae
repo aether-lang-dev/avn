@@ -46,6 +46,7 @@ main() {
     build.dep(b, "working_copy/.tests-checkout.ae")
     build.dep(b, "working_copy/.tests-cleanup.ae")
     build.dep(b, "working_copy/.tests-commit.ae")
+    build.dep(b, "working_copy/.tests-lzf.ae")
     build.dep(b, "working_copy/.tests-cp_mv.ae")
     build.dep(b, "working_copy/.tests-ignore.ae")
     build.dep(b, "working_copy/.tests-log_verbose.ae")

@@ -148,6 +148,18 @@ main() {
     get_after_t = string.concat("curl -s -H 'X-Svnae-User: alice' ", base)
     get_after_t = string.concat(get_after_t, "/path/src/main.c")
 
+    // (L) gh#2 step 7 — PUT with Content-Encoding: x-lzf but no
+    // X-Avn-Raw-Length must 400 with the shared lzf decoder's
+    // message. Exercises the lzf branch + txn_free-on-error added
+    // to handler_path_put. (Producing real lzf bytes from a shell
+    // isn't practical; the happy path is covered by the shared
+    // lzf_decode_body_ helper via working_copy:lzf. This locks the
+    // PUT-side wiring + error surface.)
+    put_lzf_no_len = "curl -s -o /tmp/put_resp -w '%{http_code}' -X PUT --data-binary 'whatever' -H 'Content-Encoding: x-lzf' -H 'Svn-Author: alice' '"
+    put_lzf_no_len = string.concat(put_lzf_no_len, base)
+    put_lzf_no_len = string.concat(put_lzf_no_len, "/path/newfile_lzf.txt'")
+    cat_lzf_resp = "cat /tmp/put_resp"
+
     aeocha.describe(fw, "REST PUT/DELETE on /repos/<r>/path/<p>") {
 
         aeocha.it("setup: write helpers") callback {
@@ -245,6 +257,15 @@ main() {
             r2, _, _ = sh(get_after_t)
             aeocha.expect_stdout_contains(fw, r2, "scripted",
                 "uploaded content visible")
+        }
+
+        aeocha.it("(L) PUT x-lzf without X-Avn-Raw-Length → 400") callback {
+            out, _, _ = sh(put_lzf_no_len)
+            aeocha.expect_stdout_contains(fw, out, "400",
+                "x-lzf PUT missing raw-length rejected with 400")
+            body, _, _ = sh(cat_lzf_resp)
+            aeocha.expect_stdout_contains(fw, body, "X-Avn-Raw-Length",
+                "error body names the missing header")
         }
     }
 
