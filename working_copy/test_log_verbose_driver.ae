@@ -36,7 +36,7 @@ argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
 // Same wrapper pattern for std.http.client and string.concat —
 // the imported externs would otherwise produce conflicting C
 // prototypes when called from closure bodies (Round 234 finding).
-http_get(url: string) -> {
+do_http_get(url: string) -> {
     req = client.request("GET", url)
     client.set_timeout(req, 5)
     resp, err = client.send_request(req)
@@ -123,7 +123,7 @@ main() {
         }
 
         aeocha.it("/rev/4/paths shows A NEW") callback {
-            resp, http_err = http_get(url_r4)
+            resp, http_err = do_http_get(url_r4)
             aeocha.assert_str_eq(fw, http_err, "", "r4 transport ok")
             aeocha.expect_http_status(fw, resp, 200, "r4 paths 200")
             aeocha.expect_http_body_contains(fw, resp,
@@ -132,7 +132,7 @@ main() {
         }
 
         aeocha.it("/rev/5/paths shows M README") callback {
-            resp, http_err = http_get(url_r5)
+            resp, http_err = do_http_get(url_r5)
             aeocha.assert_str_eq(fw, http_err, "", "r5 transport ok")
             aeocha.expect_http_status(fw, resp, 200, "r5 paths 200")
             aeocha.expect_http_body_contains(fw, resp,
@@ -141,7 +141,7 @@ main() {
         }
 
         aeocha.it("/rev/6/paths shows D NEW") callback {
-            resp, http_err = http_get(url_r6)
+            resp, http_err = do_http_get(url_r6)
             aeocha.assert_str_eq(fw, http_err, "", "r6 transport ok")
             aeocha.expect_http_status(fw, resp, 200, "r6 paths 200")
             aeocha.expect_http_body_contains(fw, resp,
@@ -150,7 +150,7 @@ main() {
         }
 
         aeocha.it("/rev/0/paths is empty") callback {
-            resp, http_err = http_get(url_r0)
+            resp, http_err = do_http_get(url_r0)
             aeocha.assert_str_eq(fw, http_err, "", "r0 transport ok")
             aeocha.expect_http_status(fw, resp, 200, "r0 paths 200")
             // Empty array = no "action" field anywhere in the body
@@ -164,7 +164,7 @@ main() {
         }
 
         aeocha.it("/rev/1/paths shows seeded adds") callback {
-            resp, http_err = http_get(url_r1)
+            resp, http_err = do_http_get(url_r1)
             aeocha.assert_str_eq(fw, http_err, "", "r1 transport ok")
             aeocha.expect_http_status(fw, resp, 200, "r1 paths 200")
             aeocha.expect_http_body_contains(fw, resp,
