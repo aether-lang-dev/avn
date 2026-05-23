@@ -68,6 +68,31 @@ The super-linear ramp is gone. At 1500 commits avnserver now sits
 5000-commit extrapolation lands in the same range; the shape is
 conclusively flat.
 
+#### 5000-commit confirmation — aether 0.178.0 (2026-05-22)
+
+The 1500-commit run above was extrapolated; this is the measured
+full 5000. After bumping the installed toolchain to **0.178.0**
+(which carries the 0.175.0 `fs.read_binary` `@heap` leak fix —
+the last load-bearing piece of the ramp), `bench/bench_avn.py`
+(5000 commits, 1 Hz RSS poll, 513 samples):
+
+| server | RSS min → max | mean | shape |
+|---|---|---|---|
+| svnserve (baseline) | 8.5 MB → 32 MB | — | plateaus |
+| **avnserver (0.178.0)** | **5.3 MB → 32 MB** | **21.8 MB** | **plateaus** |
+
+Leak check: first-200-sample mean **15.9 MB** → last-200-sample
+mean **27.5 MB** = **+11.6 MB drift across 5000 commits**
+(~2.3 KB/commit — allocator working set / caches, not an O(N)
+leak). Wall: 519 s, 9.6 commits/s mean; repo on disk 697 MB
+(disk O(N²) is the separate delta-dir-storage item, unrelated to
+RSS).
+
+Verdict: avnserver's RSS curve now **matches svnserve's** at full
+5000-commit scale (both top out at 32 MB). The historical
+~813 MB-compress / 1.67 GB-nocompress ramp (below) is fully
+retired.
+
 #### Background — the original ramp and what fixed it
 
 Pre-fix (2026-05-19), avnserver ramped super-linearly to **813 MB

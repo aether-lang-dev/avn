@@ -44,9 +44,12 @@ sweep finished through Round 206.
 > `aether/emit-lib-export-filter-drops-prefix-shadowed-symbols.md`.
 >
 > **Related but separate**: 0.175.0 also closes the avn-filed
-> `fs.read_binary` heap-leak (changelog line 22-30) that drove
-> avnserver's O(N²) ~800 MB-at-5000-commits RSS retention. Worth
-> a bench re-run once we bump the installed aetherc.
+> `fs.read_binary` heap-leak that drove avnserver's O(N²)
+> ~800 MB-at-5000-commits RSS retention. **VALIDATED 2026-05-22**
+> on the 0.178.0 toolchain: full 5000-commit bench plateaus at
+> ~30 MB (max 32 MB, +11.6 MB drift over the run vs the old
+> ~800 MB ramp) — matches svnserve's curve. See
+> `bench/AVN_VS_SVN.md` §"5000-commit confirmation".
 >
 > See the "Delta-dir-storage round — BLOCKED", "gh-issue #2 —
 > BLOCKED", and "Aether-side asks awaiting upstream" sections
@@ -168,17 +171,34 @@ prev_dir_data, prev_dir_len)`. Decision points:
   round would consolidate long delta chains into a new raw root
   + fresh deltas off it. Same shape as `git gc`.
 
-## gh-issue #2 — lzf compression — BLOCKED on upstream
+## gh-issue #2 — lzf compression — ✅ UNBLOCKED + e2e green (aether 0.178.0)
 
 <https://github.com/aether-lang-org/avn/issues/2>
 
-**Steps 1, 2, 3 all landed** but end-to-end is blocked by the
-binary-string-boundary issue in `std.http`. Wire bodies get
-strlen-truncated at the first NUL byte despite explicit `length`
-arguments to `set_body`. Client emits N bytes; server receives
-≤ first-NUL bytes. Filed
+**Steps 1, 2, 3 landed earlier**; end-to-end was blocked by the
+std.http NUL-truncation bug (A4). aether **0.178.0** ships the fix
+(`http_parse_request_n` memcpy's the exact Content-Length instead
+of strdup/strlen), so the `AVN_LZF=1` path now round-trips binary
+wire bodies intact — **no avn source change needed**.
+
+**Step 5 done (uncommitted, 2026-05-22)**: `working_copy/.tests-lzf.ae`
++ `test_lzf_driver.ae` — 3/3. Commits a 200-line highly-
+compressible file with `AVN_LZF=1` (compressed bytes carry the
+embedded NULs that pre-A4 truncated), asserts the stored content
+reads back byte-identical (sha1 match + full 200 lines, no
+first-NUL truncation). Wired into the top-level aggregator.
+
+Remaining (steps 4, 6, 7): capability advertisement, a bench
+round (5000 commits with AVN_LZF=1, wall + RSS vs baseline), and
+extending the envelope to `path_put` / merge / copy bodies.
+
+--- historical (blocker, now resolved) ---
+
+The blocker was: wire bodies got strlen-truncated at the first
+NUL byte despite explicit `length` arguments to `set_body`.
+Client emitted N bytes; server received ≤ first-NUL bytes. Filed
 `~/scm/AetherThings/aether/std-http-body-truncates-at-nul.md`
-with full reproducer.
+with full reproducer — fixed in 0.178.0.
 
 Committed today:
 - `a32f61e` step 1 — client-side `lzf_compress_`/`lzf_decompress_`
