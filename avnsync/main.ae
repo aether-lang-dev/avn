@@ -1285,12 +1285,19 @@ cmd_watch_() -> int {
     n = aether_args_count()
     if n < 3 {
         println("avnsync watch: missing <sync-dir>")
-        println("  usage: avnsync watch <sync-dir> [--interval SEC]")
+        println("  usage: avnsync watch <sync-dir> [--interval SEC] [--max-cycles N]")
         return 1
     }
     sync_dir = aether_args_get(2)
 
     interval_sec = 30
+    // --max-cycles N: run exactly N sync cycles then exit 0 (0 =
+    // run forever, the default). Bounded runs are useful for
+    // cron-style "sync a few times then stop" and let tests drive
+    // the watcher deterministically without having to signal-kill a
+    // never-exiting daemon — which matters because the watcher's
+    // libcurl long-poll doesn't reap promptly on SIGTERM.
+    max_cycles = 0
     i = 3
     while i < n {
         a = aether_args_get(i)
@@ -1299,6 +1306,15 @@ cmd_watch_() -> int {
                 v, verr = string.to_int(aether_args_get(i + 1))
                 if string.length(verr) == 0 {
                     if v > 0 { interval_sec = v }
+                }
+                i = i + 1
+            }
+        }
+        if string.equals(a, "--max-cycles") == 1 {
+            if i + 1 < n {
+                mv, mverr = string.to_int(aether_args_get(i + 1))
+                if string.length(mverr) == 0 {
+                    if mv > 0 { max_cycles = mv }
                 }
                 i = i + 1
             }
@@ -1338,6 +1354,15 @@ cmd_watch_() -> int {
             // Success — reset backoff. Quiet on no-op cycles
             // (cmd_sync_ prints its own summary on changes).
             backoff_ms = base_ms
+            // Bounded-run exit: checked AFTER the sync but BEFORE the
+            // long-poll, so `--max-cycles N` returns the instant the
+            // Nth sync completes rather than blocking another
+            // interval in await_change.
+            if max_cycles > 0 {
+                if cycle >= max_cycles {
+                    return 0
+                }
+            }
         } else {
             // Non-zero exit. Could be transient (server hiccup) or
             // genuine (conflict requiring user resolution). Either
@@ -1410,11 +1435,13 @@ cmd_help_() -> int {
     println("")
     println("  sync            Convenience: pull then push.")
     println("")
-    println("  watch <dir> [--interval SEC]")
+    println("  watch <dir> [--interval SEC] [--max-cycles N]")
     println("                  Daemon mode: run sync on a loop with")
     println("                  exponential backoff on failure. Default")
     println("                  interval 30 s, capped at 5 min. Ctrl-C to")
-    println("                  stop.")
+    println("                  stop. --max-cycles N runs exactly N sync")
+    println("                  cycles then exits 0 (0 = forever; useful")
+    println("                  for cron-style bounded runs).")
     println("")
     println("  help            This help.")
     println("")

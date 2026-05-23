@@ -47,24 +47,30 @@ main() {
     init = string.concat(init, " >/dev/null")
     _, init_st, _ = sh_(init)
 
-    // Background the watcher with --interval 30 (a poll cycle that
-    // would force B to wait 30 s without the long-poll fast path).
-    // Push a file from a separate avn working copy ~0.5 s in,
-    // wait 3 s total, then kill the watcher.
-    run = "${avnsync_bin} watch ${dirB} --interval 30 > /tmp/avnsync_fp_watch.log 2>&1 & W=$!; "
-    run = string.concat(run, "sleep 0.5; ")
-    run = string.concat(run, "rm -rf ${wc} && ${avn_bin} checkout ${url} ${wc} >/dev/null && ")
-    run = string.concat(run, "cd ${wc} && echo 'fastpath probe' > FPFILE && ${avn_bin} add FPFILE >/dev/null && ")
-    run = string.concat(run, "${avn_bin} commit --author fp --log 'fastpath probe' >/dev/null; ")
-    run = string.concat(run, "sleep 3; kill $W 2>/dev/null; wait $W 2>/dev/null; echo DONE")
-    // Substitute interpolation manually so the shell vars survive.
+    // The watcher runs --interval 30 (a poll cycle that would force B
+    // to wait ~30 s without the long-poll fast path) but with
+    // --max-cycles 2, so it SELF-TERMINATES after two sync cycles —
+    // no signal-kill needed. This sidesteps the whole fragile
+    // "background a daemon then kill it" dance: `avnsync watch`
+    // doesn't reap promptly on SIGTERM and `timeout` is unreliable in
+    // some environments, so relying on either to stop it orphaned the
+    // watcher and once wedged the whole sequential suite. A
+    // self-exiting watcher needs no signals at all.
+    //
+    // Sequence: the commit fires from a background subshell at
+    // +0.5 s; the watcher runs in the foreground. Cycle 1 syncs
+    // (nothing yet) then long-polls await-change; the +0.5 s commit
+    // wakes that long-poll within ~250 ms (moved=1); cycle 2 syncs,
+    // pulling FPFILE into dirB, and since cycle==max_cycles the
+    // watcher returns 0. Total wall time ~1 s.
+    //
+    // Fast-path discriminator: we time the watcher with `date`. If
+    // the long-poll did NOT fire, cycle 1's await-change would block
+    // the full 30 s before cycle 2 — so an elapsed < 10 s proves the
+    // commit woke the long-poll rather than a poll-interval timeout.
     run_full = "rm -rf "
     run_full = string.concat(run_full, wc)
-    run_full = string.concat(run_full, " && ")
-    run_full = string.concat(run_full, avnsync_bin)
-    run_full = string.concat(run_full, " watch ")
-    run_full = string.concat(run_full, dirB)
-    run_full = string.concat(run_full, " --interval 30 > /tmp/avnsync_fp_watch.log 2>&1 & W=$!; sleep 0.5; ")
+    run_full = string.concat(run_full, " && ( sleep 0.5 && ")
     run_full = string.concat(run_full, avn_bin)
     run_full = string.concat(run_full, " checkout ")
     run_full = string.concat(run_full, url)
@@ -76,12 +82,21 @@ main() {
     run_full = string.concat(run_full, avn_bin)
     run_full = string.concat(run_full, " add FPFILE >/dev/null && ")
     run_full = string.concat(run_full, avn_bin)
-    run_full = string.concat(run_full, " commit --author fp --log 'fastpath probe' >/dev/null; sleep 3; kill $W 2>/dev/null; wait $W 2>/dev/null; echo DONE > /tmp/avnsync_fp_done.txt")
+    run_full = string.concat(run_full, " commit --author fp --log 'fastpath probe' >/dev/null ) & CMP=$!; ")
+    run_full = string.concat(run_full, "START=$(date +%s); ")
+    run_full = string.concat(run_full, avnsync_bin)
+    run_full = string.concat(run_full, " watch ")
+    run_full = string.concat(run_full, dirB)
+    run_full = string.concat(run_full, " --interval 30 --max-cycles 2 > /tmp/avnsync_fp_watch.log 2>&1; ")
+    run_full = string.concat(run_full, "END=$(date +%s); wait $CMP 2>/dev/null; ")
+    run_full = string.concat(run_full, "if [ $((END-START)) -lt 10 ]; then echo FAST > /tmp/avnsync_fp_elapsed.txt; else echo SLOW > /tmp/avnsync_fp_elapsed.txt; fi; ")
+    run_full = string.concat(run_full, "echo DONE > /tmp/avnsync_fp_done.txt")
     _, run_st, _ = sh_(run_full)
 
     // Closure-friendly cat commands (avoid outer-scope string
     // capture alongside int — closure-typer bug).
     cat_done    = "cat /tmp/avnsync_fp_done.txt"
+    cat_elapsed = "cat /tmp/avnsync_fp_elapsed.txt"
     cat_fpfile  = string.concat("cat ", string.concat(dirB, "/FPFILE"))
 
     aeocha.describe(fw, "avnsync watch — long-poll fast path") {
@@ -90,20 +105,26 @@ main() {
             aeocha.expect_exit(fw, init_st, 0, "init exit 0")
         }
 
-        aeocha.it("background pipeline ran to completion") callback {
+        aeocha.it("watcher self-terminated after --max-cycles 2") callback {
+            aeocha.expect_exit(fw, run_st, 0, "watch run exit 0 (self-exit, no kill)")
             out, _, _ = sh_(cat_done)
             aeocha.expect_stdout_contains(fw, out, "DONE",
-                "DONE marker present — watcher backgrounded, commit ran, kill landed")
+                "DONE marker — watcher ran 2 cycles and exited on its own")
         }
 
-        aeocha.it("dirB has FPFILE within 3 s window — fast path worked") callback {
-            // Without the long-poll fast path, --interval 30 means
-            // dirB's first cycle is at ~0s, second at ~30s. The
-            // commit landed at ~0.5s; if dirB didn't pick it up
-            // before our 3s kill, this assertion fails.
+        aeocha.it("dirB has FPFILE — propagation worked") callback {
             out, _, _ = sh_(cat_fpfile)
             aeocha.expect_stdout_contains(fw, out, "fastpath probe",
-                "FPFILE arrived in dirB within 3s — long-poll fired")
+                "FPFILE arrived in dirB via the sync cycle")
+        }
+
+        aeocha.it("propagation was fast — long-poll fired, not a 30 s poll") callback {
+            // Elapsed < 10 s ⇒ the +0.5 s commit woke cycle 1's
+            // long-poll. A broken fast path would block the full
+            // --interval 30 and write SLOW.
+            out, _, _ = sh_(cat_elapsed)
+            aeocha.expect_stdout_contains(fw, out, "FAST",
+                "watcher finished in <10s — long-poll woke on the commit")
         }
     }
 
