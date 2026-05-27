@@ -5,6 +5,37 @@ Tests are 32/32 green at HEAD (bash integration suite) plus 8/8
 Aether-native unit tests; 100% Aether (zero hand-written C); naming
 sweep finished through Round 206.
 
+> **🔴 HIGH PRIORITY — two open bugs (found 2026-05-24)**
+>
+> **(H1) branch-create `--include` drops files from the new branch.**
+> `avn branch create <name> --from main --include 'src/**'` (and even
+> exact `--include 'src/main.c'`) creates the branch but leaves its
+> tree EMPTY of the included files — `GET /rev/N/list/src` →
+> `{"entries":[]}` though `main` has `src/main.c`. `--include 'src'`
+> and `'src/*'` fail branch-create entirely. **Pre-existing, NOT a
+> toolchain regression**: bisected — fails identically on aether
+> v0.174.0 (session-start), v0.179.0, and HEAD/0.181, with avn's
+> branch-create code byte-identical across that range. Surfaces as
+> `avn:branch_create` 11/12 (case D). Suspect chain:
+> `repo_storage.branch_create` → `filter_dir` walks the base tree
+> keeping entries via `path_matches_glob(path, glob)` →
+> `subtree_glob_matches` / `string.glob_match_pathname` /
+> `path_is_ancestor_of_glob`. Even exact-path include failing points
+> at the matcher or `filter_dir`'s dir-emission, not glob syntax.
+> Core feature (branching) — fix first.
+>
+> **(H2) avnserver `extern http_server_set_host` collides with
+> `http.server_set_host` (E1001).** Same collision class as the
+> avnproxy `proxy_opts_new` bug (a local symbol forging an imported
+> module export's mangled C symbol). `avnserver/module.ae:1657`
+> declares `extern http_server_set_host` while importing `std.http`,
+> whose `server_set_host` export mangles to the same flat symbol.
+> aether 0.181's E1001 check now flags it (printed during rebuilds);
+> currently non-fatal in avnserver's normal build (binary works,
+> avnserver:server 50/50), but it's a real latent shadow. Fix: call
+> the `http.server_set_host` wrapper instead of the bare extern, or
+> rename. Cross-ref: `user-identifiers-must-not-collide-java-style-scoping.md`.
+
 > **⚠ ACTIVE UPSTREAM SNAFUS (status 2026-05-21)** — four filings,
 > two now resolved upstream, one resolved-but-not-released, one
 > still pending. Local aetherc is **0.174.0**; aether trunk is
