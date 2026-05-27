@@ -25,21 +25,18 @@ sweep finished through Round 206.
 > (commit 68160ab). Dropped the local extern; call the
 > `http.server_set_host` wrapper. Verified module-level emit=lib clean.
 >
-> **(H3 — NEW) aeb transitive-regen drops `--emit=lib` caps → clean
-> rebuilds broken on aetherc 0.190.** aetherc 0.190 newly *requires*
-> `--with` caps for `--emit=lib`. aeb's `_expand_transitive_regens`
-> mangles an explicit `regen_with("../client/module.ae", "fs,os,net")`
-> (relative path) to a different generated-C filename than the
-> transitive-expansion entry for the same module (absolute path), so
-> dedup misses → the transitive copy is regen'd with auto-detected caps
-> that miss transitive std needs (client's `std.fs` comes via
-> `std.config`, not a direct import) → `aetherc --emit=lib failed`.
-> Blocks clean `aeb avnserver` / `aeb avn` / `aeb avnadmin`. Worked
-> around this session by manually regenerating the transitive
-> generated.c with correct caps. **Filed**:
-> `aeb/asks/transitive-regen-caps-shadowed-by-duplicate.md`. Sibling
-> (aeb) fix needed; until then clean rebuilds need the manual-regen
-> workaround.
+> **(H3) aeb transitive-regen dropped `--emit=lib` caps — RESOLVED.**
+> aetherc 0.190 newly *requires* `--with` caps for `--emit=lib`; aeb's
+> `_expand_transitive_regens` re-added an explicit
+> `regen_with("../client/module.ae", "fs,os,net")` (relative) as a
+> duplicate absolute-path entry with weaker auto-detected caps (dedup
+> compared raw strings), so aetherc rejected the duplicate. Filed
+> `aeb/asks/transitive-regen-caps-shadowed-by-duplicate.md`; the aeb
+> sibling fixed it by deduping on a canonical path (`_canonical_path`,
+> collapsing `.`/`..`) so the explicit caps win. Verified: clean
+> `aeb avnserver` regens + builds with no manual workaround; key suites
+> green (branch_create 12/12, avnserver:server 50/50, avnproxy:proxy
+> 5/5, lzf 3/3, log_verbose 8/8).
 
 > **⚠ ACTIVE UPSTREAM SNAFUS (status 2026-05-21)** — four filings,
 > two now resolved upstream, one resolved-but-not-released, one
