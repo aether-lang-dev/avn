@@ -1654,7 +1654,10 @@ extern aether_args_get(index: int) -> string
 
 // std.http extras the wrappers don't cover.
 extern http_server_create(port: int) -> ptr
-extern http_server_set_host(server: ptr, host: string)
+// NOTE: no local `extern http_server_set_host` — it would forge the same
+// flat C symbol as std.http's exported `http.server_set_host` wrapper
+// (E1001 collision; fatal in the --emit=lib regen). Call the wrapper
+// `http.server_set_host(...)` instead (see host_addr use below).
 extern http_server_get(server: ptr, path: string, handler: ptr, user_data: ptr)
 extern http_server_post(server: ptr, path: string, handler: ptr, user_data: ptr)
 extern http_server_put(server: ptr, path: string, handler: ptr, user_data: ptr)
@@ -1801,7 +1804,7 @@ serve_opts(opts: ptr) -> int {
         host_addr, _ = map.get(opts, "host")
     }
     if string.length(host_addr) > 0 {
-        http_server_set_host(server, host_addr)
+        http.server_set_host(server, host_addr)
     }
 
     // Single catch-all per method — std.http's `*` is end-of-pattern
