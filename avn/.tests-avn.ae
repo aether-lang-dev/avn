@@ -15,15 +15,15 @@ main() {
         output("test_avn_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "test_avn") {
             path("/tmp/avn_aeb_test_avn_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "test_avn") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $TEST_AVN_PATH 9350")
             port(9350)
             ready_after_ms(1500)

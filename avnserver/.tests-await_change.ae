@@ -14,15 +14,15 @@ main() {
         output("test_await_change_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "test_await") {
             path("/tmp/avn_aeb_test_await_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "test_await") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $TEST_AWAIT_PATH 9720")
             port(9720)
             ready_after_ms(1500)

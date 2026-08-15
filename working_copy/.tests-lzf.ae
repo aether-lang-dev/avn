@@ -14,15 +14,15 @@ main() {
         output("test_lzf_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "test_lzf") {
             path("/tmp/avn_aeb_test_lzf_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "test_lzf") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $TEST_LZF_PATH 9740")
             port(9740)
             ready_after_ms(1500)

@@ -15,22 +15,22 @@ main() {
         output("test_proxy_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "test_proxy") {
             path("/tmp/avn_aeb_test_proxy_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         // Primary (write) + replica (--read-only) share the repo.
         fixture_server(b, "primary") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $TEST_PROXY_PATH 9730")
             port(9730)
             ready_after_ms(1500)
         }
         fixture_server(b, "replica") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $TEST_PROXY_PATH 9731 --read-only")
             port(9731)
             ready_after_ms(1500)
@@ -38,7 +38,7 @@ main() {
         // avnproxy fronts both. Declared last so the backends are
         // up first. args = <listen-port> <primary-url> <replica-url>.
         fixture_server(b, "proxy") {
-            bin("target/avnproxy/bin/avnproxy")
+            bin("target/build/avnproxy/bin/avnproxy")
             args("9732 http://127.0.0.1:9730 http://127.0.0.1:9731")
             port(9732)
             ready_after_ms(1500)

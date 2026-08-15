@@ -26,21 +26,21 @@ main() {
         output("test_replica_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "test_repl") {
             path("/tmp/avn_aeb_test_repl_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "primary") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $TEST_REPL_PATH 9713")
             port(9713)
             ready_after_ms(1500)
         }
         fixture_server(b, "replica") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             // Same on-disk repo, different port, --read-only.
             args("demo $TEST_REPL_PATH 9714 --read-only")
             port(9714)

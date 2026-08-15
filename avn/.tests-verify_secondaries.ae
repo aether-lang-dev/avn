@@ -17,13 +17,13 @@ main() {
         // between server runs). It uses ADMIN_BIN to create the repo
         // with --algos sha256,sha1 and SERVER_BIN to spawn directly.
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
         binary_under_test(b, "admin") {
-            path("target/avnadmin/bin/avnadmin")
+            path("target/build/avnadmin/bin/avnadmin")
         }
         binary_under_test(b, "server") {
-            path("target/avnserver/bin/avnserver")
+            path("target/build/avnserver/bin/avnserver")
         }
     }
 }

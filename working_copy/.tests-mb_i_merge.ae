@@ -14,17 +14,17 @@ main() {
         output("test_mb_i_merge_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "test_mb_i_merge") {
             path("/tmp/avn_aeb_test_mb_i_merge_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "test_mb_i_merge") {
-            bin("target/avnserver/bin/avnserver")
-            args("demo $TEST_MB_I_MERGE_PATH 9500")
-            port(9500)
+            bin("target/build/avnserver/bin/avnserver")
+            args("demo $TEST_MB_I_MERGE_PATH 9501")
+            port(9501)
             ready_after_ms(1500)
         }
     }

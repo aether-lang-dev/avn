@@ -15,15 +15,15 @@ main() {
         output("test_acl_cp_follow_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "test_acl_cp_follow") {
             path("/tmp/avn_aeb_test_acl_cp_follow_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "test_acl_cp_follow") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $TEST_ACL_CP_FOLLOW_PATH 9625 --superuser-token cpacl-token")
             port(9625)
             ready_after_ms(1500)

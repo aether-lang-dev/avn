@@ -14,15 +14,15 @@ main() {
         output("test_read_only_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "test_ro") {
             path("/tmp/avn_aeb_test_ro_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "test_ro") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             // --read-only on the server. Same seed, same demo repo,
             // just write-paths return 405.
             args("demo $TEST_RO_PATH 9710 --read-only")

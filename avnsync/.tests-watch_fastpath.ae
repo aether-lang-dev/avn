@@ -18,19 +18,19 @@ main() {
         output("test_watch_fastpath_driver")
 
         binary_under_test(b, "avnsync") {
-            path("target/avnsync/bin/avnsync")
+            path("target/build/avnsync/bin/avnsync")
             env_var("AVNSYNC_DRIVER_BIN")
         }
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
 
         fixture_seed(b, "avnsync_fp") {
             path("/tmp/avn_aeb_test_avnsync_fp_repo")
-            seed_bin("target/avnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "avnsync_fp") {
-            bin("target/avnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $AVNSYNC_FP_PATH 9704")
             port(9704)
             ready_after_ms(1500)

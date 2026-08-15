@@ -16,13 +16,13 @@ main() {
         // create and spawns server inline (so it can probe rep-cache.db
         // schema before any WC traffic).
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
         }
         binary_under_test(b, "admin") {
-            path("target/avnadmin/bin/avnadmin")
+            path("target/build/avnadmin/bin/avnadmin")
         }
         binary_under_test(b, "server") {
-            path("target/avnserver/bin/avnserver")
+            path("target/build/avnserver/bin/avnserver")
         }
     }
 }
