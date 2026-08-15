@@ -23,6 +23,7 @@
 import contrib.sqlite
 import std.collections
 import std.cryptography
+import std.encoding
 import std.fs
 import std.io
 import std.os
@@ -275,7 +276,8 @@ wc_apply_merged_packed_(wc_root: string, packed: string) -> int {
         if sep >= end { return written }
         rel  = string.substring(packed, pos, sep)
         b64  = string.substring(packed, sep + 1, end)
-        raw, raw_len, derr = cryptography.base64_decode(b64)
+        raw, derr = encoding.base64_decode(b64)
+        raw_len = string.length(raw)
         if string.length(derr) == 0 {
             abs_path = "${wc_root}/${rel}"
             if util.io_write_atomic(abs_path, raw, raw_len) == 0 {
@@ -1031,7 +1033,6 @@ wc_db_close(db: ptr) {
 // predating it need the ALTER TABLE, hence the PRAGMA probe first.
 
 
-const SQLITE_ROW = 100
 
 // Run the CREATE TABLE IF NOT EXISTS statements and, if this wc.db
 // predates the `conflicted` column on `nodes`, add it with a
@@ -2145,8 +2146,6 @@ wc_mv(wc_root: string, src: string, dst: string) -> int {
 // =============================================================================
 
 
-const SQLITE_ROW  = 100
-const SQLITE_DONE = 101
 
 
 // Record one (target_path, source_branch, source_rev, verb) row.
@@ -2390,7 +2389,6 @@ wc_pending_merge_clear(wc_root: string) -> int {
 
 
 
-const SQLITE_ROW = 100
 
 // Read the wc's configured hash algorithm from .svn/wc.db's info
 // table. Returns "sha1" when the DB is missing, the info row is
@@ -2619,8 +2617,6 @@ pristine_dir(wc_root: string, sha: string) -> string {
 // SELECT loop and calls a C-side _append per row.
 
 
-const SQLITE_ROW  = 100
-const SQLITE_DONE = 101
 
 
 // Storage primitives for the proplist handle (C-side, props_shim.c).

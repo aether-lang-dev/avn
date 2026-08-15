@@ -311,7 +311,7 @@ remote_free(p: string) {
 // this module (see "client/commit_builder.ae" section near the end).
 
 // b64-encode (unpadded; the server's base64_decode handles both
-// padded and unpadded — see std.cryptography.base64_decode in the
+// padded and unpadded — see std.encoding.base64_decode in the
 // Aether stdlib). Provided by ffi.openssl as `crypto_b64_encode`.
 
 // Append `record` to the "<count>\x02<recs...>\x02" packed string
@@ -1112,7 +1112,7 @@ send_with_auth(req: ptr) -> ptr {
     if string.length(super_token) > 0 {
         set_header(req, "X-Svnae-Superuser", super_token)
     }
-    set_timeout(req, 30)
+    set_timeout(req, 30s)
 
     resp, err = send_request(req)
     request_free(req)

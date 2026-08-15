@@ -1614,7 +1614,6 @@ const MERGE_VERB_RECORD_ONLY  = 1    // -s ours / --record-only — no diff appl
 const MERGE_VERB_REVERSE      = 2    // reverse merge — undoes a prior forward
 
 const SQLITE_ROW  = 100
-const SQLITE_DONE = 101
 
 // ---- private helpers -----------------------------------------------------
 
@@ -2663,8 +2662,6 @@ base_dir_sha_was_empty_marker(sha: string) -> int {
 // Path builder already lives in repo_storage/reppath.ae.
 
 // sqlite — for rep-cache.db index access. Goes through contrib.sqlite v2.
-const SQLITE_ROW  = 100
-const SQLITE_DONE = 101
 
 // ---- encode ------------------------------------------------------------
 //
@@ -3111,8 +3108,6 @@ rep_write_blob_delta(repo: string, data: string, length: int,
 // (rep_cache primary table) and round 55 (avnadmin's path_rev table).
 
 
-const SQLITE_ROW  = 100
-const SQLITE_DONE = 101
 
 // Ensure the rep_cache_sec table exists. Idempotent (CREATE TABLE
 // IF NOT EXISTS). Returns "" on success, error string on failure.
@@ -3491,14 +3486,7 @@ extern int_vec_get(a: ptr, i: int) -> int
 extern int_vec_add(a: ptr, value: int) -> ptr
 extern int_vec_free(a: ptr)
 
-const EDIT_ADD_FILE = 1
-const EDIT_MKDIR    = 2
-const EDIT_DELETE   = 3
-const EDIT_COPY     = 4
 
-const MERGE_VERB_APPLIED      = 0
-const MERGE_VERB_RECORD_ONLY  = 1
-const MERGE_VERB_REVERSE      = 2
 
 struct Txn {
     base_rev: int

@@ -1372,20 +1372,10 @@ auto_follow_copy_acl(repo: string, base_rev: int,
 // =============================================================================
 
 
-// KIND_* constants — these MUST stay in lock-step with the source-of-
-// truth declarations in avnserver/commit_parse.ae. handler_copy.ae
-// uses status_for_kind from commit_parse.ae for the status mapping;
-// it doesn't need the named constants. The duplication exists because
-// Aether inlines `const` values at every use site (they're not C-level
-// globals, so a cross-TU extern wouldn't work).
-const KIND_OK             = 0
-const KIND_PARSE_ERROR    = 1
-const KIND_OUT_OF_MEMORY  = 2
-const KIND_INVALID_INPUT  = 3
-const KIND_FORBIDDEN      = 10
-const KIND_OUT_OF_DATE    = 11
-const KIND_INTERNAL       = 12
-const KIND_NOT_FOUND      = 13
+// KIND_* constants: declared once near the top of this module (the
+// former commit_parse.ae section). Aether 0.539 rejects duplicate
+// `const` declarations in a module, so the copy that used to sit
+// here (from the pre-collapse copy_parse.ae) is gone.
 
 
 

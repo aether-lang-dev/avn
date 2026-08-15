@@ -30,6 +30,7 @@ exports (
 
 import std.string
 import std.cryptography
+import std.encoding
 
 // Return the lowercase-hex digest of data[0..length] using algo,
 // or "" on any failure (unknown algo, openssl unavailable, hash
@@ -63,16 +64,14 @@ openssl_hash_hex_len(algo: string) -> int {
 }
 
 // Base64-encode data[0..length]. Returns "" on failure.
-// Round 160: padded output via std.cryptography's
-// base64_encode_padded (which arrived in [current] after
-// std_cryptography_gaps.md asked for it). Matches the svn-port's
+// Round 160 used std.cryptography's base64_encode_padded; the
+// base64 family moved to std.encoding (plain-string return, no
+// err tuple) by aether 0.539. Padded matches the svn-port's
 // historical wire-format contract; OpenSSL base64_decode accepts
 // either form anyway, but padded is the conventional shape libcurl
 // + Apache base64 emit on the other side.
 crypto_b64_encode(data: string, length: int) -> string {
-    out, err = cryptography.base64_encode_padded(data, length)
-    if string.length(err) > 0 { return "" }
-    return out
+    return encoding.base64_encode_padded(data, length)
 }
 
 // Base64-decode b64. Returns (bytes, length, err) — empty err on
@@ -88,8 +87,8 @@ crypto_b64_encode(data: string, length: int) -> string {
 // callers' `raw, n, err = crypto_b64_decode(...)` destructure gets
 // `_heap_raw = 0` and avn's commit hot-path leaks ~100 KB/commit.
 crypto_b64_decode(b64: string) -> (string, int, string) {
-    out, n, err = cryptography.base64_decode(b64)
+    out, err = encoding.base64_decode(b64)
     if string.length(err) > 0 { return string.concat("", ""), 0, string.concat(err, "") }
-    return string.concat(out, ""), n, string.concat("", "")
+    return string.concat(out, ""), string.length(out), string.concat("", "")
 }
 
