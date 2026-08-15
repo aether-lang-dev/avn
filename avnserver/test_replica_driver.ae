@@ -4,7 +4,8 @@
 // WAL journal mode set by admin_db_init_schema +
 // merge_ledger_open_'s schema-init exec.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     p_port  = os_getenv("PRIMARY_PORT")
     r_port  = os_getenv("REPLICA_PORT")
@@ -93,52 +94,52 @@ main() {
     replica_commit_status = string.concat(replica_commit_status, r_rest)
     replica_commit_status = string.concat(replica_commit_status, "/commit")
 
-    aeocha.describe(fw, "avnserver Class-1 replica: shared-storage WAL attach") {
+    spec.describe(fw, "avnserver Class-1 replica: shared-storage WAL attach") {
 
-        aeocha.it("prep — primary accepts the commit") callback {
-            aeocha.expect_exit(fw, prep_st, 0,
+        spec.it("prep — primary accepts the commit") callback {
+            testing.expect_exit(prep_st, 0,
                 "checkout + commit to primary exit 0")
         }
 
-        aeocha.it("primary GET /info returns 200") callback {
+        spec.it("primary GET /info returns 200") callback {
             out, _, _ = sh(primary_status)
-            aeocha.expect_stdout_contains(fw, out, "200", "primary /info 200")
+            testing.expect_stdout_contains(out, "200", "primary /info 200")
         }
 
-        aeocha.it("replica GET /info returns 200 (WAL attach works)") callback {
+        spec.it("replica GET /info returns 200 (WAL attach works)") callback {
             out, _, _ = sh(replica_status)
-            aeocha.expect_stdout_contains(fw, out, "200",
+            testing.expect_stdout_contains(out, "200",
                 "replica /info 200 — replica successfully opened rep-cache.db while primary holds it")
         }
 
-        aeocha.it("replica's /info reports the same HEAD as primary") callback {
+        spec.it("replica's /info reports the same HEAD as primary") callback {
             p_out, _, _ = sh(primary_info_cmd)
             r_out, _, _ = sh(replica_info_cmd)
             // Pull "head":N from both bodies. The numbers must match.
-            aeocha.expect_stdout_contains(fw, p_out, "\"head\":4",
+            testing.expect_stdout_contains(p_out, "\"head\":4",
                 "primary at rev 4 post-commit")
-            aeocha.expect_stdout_contains(fw, r_out, "\"head\":4",
+            testing.expect_stdout_contains(r_out, "\"head\":4",
                 "replica at rev 4 — sees the primary's commit via WAL")
         }
 
-        aeocha.it("replica's /log includes the new commit's log message") callback {
+        spec.it("replica's /log includes the new commit's log message") callback {
             out, _, _ = sh(replica_log)
-            aeocha.expect_stdout_contains(fw, out, "class-1 step-2 probe",
+            testing.expect_stdout_contains(out, "class-1 step-2 probe",
                 "replica reads commit log written by primary")
         }
 
-        aeocha.it("replica's /rev/4/cat/NEWFILE serves the new file") callback {
+        spec.it("replica's /rev/4/cat/NEWFILE serves the new file") callback {
             out, _, _ = sh(replica_cat)
-            aeocha.expect_stdout_contains(fw, out, "replica-test commit",
+            testing.expect_stdout_contains(out, "replica-test commit",
                 "replica serves the file body written by primary")
         }
 
-        aeocha.it("replica POST /commit is still rejected (--read-only)") callback {
+        spec.it("replica POST /commit is still rejected (--read-only)") callback {
             out, _, _ = sh(replica_commit_status)
-            aeocha.expect_stdout_contains(fw, out, "405",
+            testing.expect_stdout_contains(out, "405",
                 "replica refuses writes")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

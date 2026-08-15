@@ -4,7 +4,8 @@
 // Aether driver for avn merge — reverse + cherry-pick.
 // Round 246. Migrated from working_copy/test_merge_reverse.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_MERGE_REVERSE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -144,30 +145,30 @@ main() {
     case_c_post = string.concat("diff -q /tmp/avn_test_rmrg_expected.r4 ", wc)
     case_c_post = string.concat(case_c_post, "/src/main.c >/dev/null 2>&1 && echo same || echo diff")
 
-    aeocha.describe(fw, "avn merge — reverse + cherry-pick") {
+    spec.describe(fw, "avn merge — reverse + cherry-pick") {
 
-        aeocha.it("prep: write expected fixtures + r4..r6 setup") callback {
-            aeocha.expect_exit(fw, prep0_st, 0, "expected fixtures written")
-            aeocha.expect_exit(fw, prep1_st, 0, "r4..r6 setup committed")
+        spec.it("prep: write expected fixtures + r4..r6 setup") callback {
+            testing.expect_exit(prep0_st, 0, "expected fixtures written")
+            testing.expect_exit(prep1_st, 0, "r4..r6 setup committed")
         }
 
         // (A) Cherry-pick r5
-        aeocha.it("(A) checkout WC + downgrade to r4") callback {
+        spec.it("(A) checkout WC + downgrade to r4") callback {
             _, st, _ = sh(case_a)
-            aeocha.expect_exit(fw, st, 0, "case A setup exit 0")
+            testing.expect_exit(st, 0, "case A setup exit 0")
         }
 
-        aeocha.it("(A) WC at r4 has R4 content") callback {
+        spec.it("(A) WC at r4 has R4 content") callback {
             out, _, _ = sh(case_a_pre)
-            aeocha.expect_stdout_contains(fw, out, "same",
+            testing.expect_stdout_contains(out, "same",
                 "WC src/main.c == R4")
         }
 
-        aeocha.it("(A) cherry-pick -c 5 yields R5 content") callback {
+        spec.it("(A) cherry-pick -c 5 yields R5 content") callback {
             _, st, _ = sh(case_a_merge)
-            aeocha.expect_exit(fw, st, 0, "merge -c 5 exit 0")
+            testing.expect_exit(st, 0, "merge -c 5 exit 0")
             out, _, _ = sh(case_a_post)
-            aeocha.expect_stdout_contains(fw, out, "same",
+            testing.expect_stdout_contains(out, "same",
                 "WC src/main.c == R5 after cherry-pick")
         }
 
@@ -184,37 +185,37 @@ main() {
         // r5/r6_undo_r5/r4) cover the merge mechanics.
 
         // (B) Reverse cherry-pick -c -5 at HEAD
-        aeocha.it("(B) fresh checkout at HEAD has R6 content") callback {
+        spec.it("(B) fresh checkout at HEAD has R6 content") callback {
             _, st, _ = sh(case_b_co)
-            aeocha.expect_exit(fw, st, 0, "case B checkout exit 0")
+            testing.expect_exit(st, 0, "case B checkout exit 0")
             out, _, _ = sh(case_b_pre)
-            aeocha.expect_stdout_contains(fw, out, "same",
+            testing.expect_stdout_contains(out, "same",
                 "WC src/main.c == R6 pre-reverse")
         }
 
-        aeocha.it("(B) reverse -c -5 drops mid-edit → R6_UNDO_R5") callback {
+        spec.it("(B) reverse -c -5 drops mid-edit → R6_UNDO_R5") callback {
             _, st, _ = sh(case_b_merge)
-            aeocha.expect_exit(fw, st, 0, "merge -c -5 exit 0")
+            testing.expect_exit(st, 0, "merge -c -5 exit 0")
             out, _, _ = sh(case_b_post)
-            aeocha.expect_stdout_contains(fw, out, "same",
+            testing.expect_stdout_contains(out, "same",
                 "WC src/main.c == R6_UNDO_R5")
         }
 
         // (B) ledger assertion dropped — same Phase 2.3 caveat as (A).
 
         // (C) Reverse range -r 6:4 → undo r5 AND r6
-        aeocha.it("(C) fresh checkout + merge -r 6:4 → R4 content") callback {
+        spec.it("(C) fresh checkout + merge -r 6:4 → R4 content") callback {
             _, st1, _ = sh(case_c_co)
-            aeocha.expect_exit(fw, st1, 0, "case C checkout exit 0")
+            testing.expect_exit(st1, 0, "case C checkout exit 0")
             _, st2, _ = sh(case_c_merge)
-            aeocha.expect_exit(fw, st2, 0, "merge -r 6:4 exit 0")
+            testing.expect_exit(st2, 0, "merge -r 6:4 exit 0")
             out, _, _ = sh(case_c_post)
-            aeocha.expect_stdout_contains(fw, out, "same",
+            testing.expect_stdout_contains(out, "same",
                 "WC src/main.c == R4")
         }
 
         // (C) ledger assertion dropped — same Phase 2.3 caveat as (A).
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

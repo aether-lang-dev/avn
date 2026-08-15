@@ -4,7 +4,8 @@
 // Aether driver for avn merge — branch merge + conflict scenario.
 // Round 245. Migrated from working_copy/test_merge.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_MERGE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -129,95 +130,95 @@ main() {
     resolve_mine    = string.concat(resolve_mine, avn_bin)
     resolve_mine    = string.concat(resolve_mine, " resolve src-branch/main.c --accept mine >/dev/null")
 
-    aeocha.describe(fw, "avn merge — branch merge + conflict") {
+    spec.describe(fw, "avn merge — branch merge + conflict") {
 
-        aeocha.it("prep round 1: branch + trunk edit + checkout exit 0") callback {
-            aeocha.expect_exit(fw, prep1_st, 0, "round 1 prep exit 0")
+        spec.it("prep round 1: branch + trunk edit + checkout exit 0") callback {
+            testing.expect_exit(prep1_st, 0, "round 1 prep exit 0")
         }
 
-        aeocha.it("pre-merge: src-branch/main.c is r4 content") callback {
+        spec.it("pre-merge: src-branch/main.c is r4 content") callback {
             out, _, _ = sh(cat_branch_pre)
-            aeocha.expect_stdout_contains(fw, out, "int main() { return 42; }",
+            testing.expect_stdout_contains(out, "int main() { return 42; }",
                 "branch still pristine pre-merge")
         }
 
-        aeocha.it("merge src@4:5 → src-branch updates branch file") callback {
+        spec.it("merge src@4:5 → src-branch updates branch file") callback {
             _, st, _ = sh(do_merge)
-            aeocha.expect_exit(fw, st, 0, "merge exit 0")
+            testing.expect_exit(st, 0, "merge exit 0")
             out, _, _ = sh(cat_branch_post)
-            aeocha.expect_stdout_contains(fw, out, "trunk improvement",
+            testing.expect_stdout_contains(out, "trunk improvement",
                 "branch main.c picked up trunk content")
         }
 
-        aeocha.it("trunk src/main.c untouched (merge target was branch only)") callback {
+        spec.it("trunk src/main.c untouched (merge target was branch only)") callback {
             out, _, _ = sh(cat_trunk_post)
-            aeocha.expect_stdout_contains(fw, out, "trunk improvement",
+            testing.expect_stdout_contains(out, "trunk improvement",
                 "trunk still r5")
         }
 
-        aeocha.it("status shows M on branch file, not trunk") callback {
+        spec.it("status shows M on branch file, not trunk") callback {
             r1, _, _ = sh(count_m_branch)
-            aeocha.expect_stdout_contains(fw, r1, "1",
+            testing.expect_stdout_contains(r1, "1",
                 "exactly one M for src-branch/main.c")
             r2, _, _ = sh(count_m_trunk)
-            aeocha.expect_stdout_contains(fw, r2, "0",
+            testing.expect_stdout_contains(r2, "0",
                 "no M for src/main.c")
         }
 
-        aeocha.it("merge commit lands at rev 6") callback {
+        spec.it("merge commit lands at rev 6") callback {
             _, st, _ = sh(commit_merge)
-            aeocha.expect_exit(fw, st, 0, "commit exit 0")
+            testing.expect_exit(st, 0, "commit exit 0")
             out, _, _ = sh(cat_commit_log)
-            aeocha.expect_stdout_contains(fw, out, "Committed revision 6.",
+            testing.expect_stdout_contains(out, "Committed revision 6.",
                 "merge commit at r6")
         }
 
         // Round 276 / Phase 2.3: ledger query runs AFTER commit, since
         // the ledger only populates on commit (not on merge).
-        aeocha.it("merge ledger records r5 from src into src-branch") callback {
+        spec.it("merge ledger records r5 from src into src-branch") callback {
             out, _, _ = sh(propget_mi)
             trimmed = string.trim(out)
             n = 0
             if string.try_int(trimmed) == 1 { n = string.get_int(trimmed) }
-            aeocha.assert_gt(fw, n, 0, "at least one integrated SHA")
+            spec.assert_gt(n, 0, "at least one integrated SHA")
         }
 
         // ---- conflict scenario ----
-        aeocha.it("prep round 2: fresh WC at r4 + divergent edit + merge runs") callback {
+        spec.it("prep round 2: fresh WC at r4 + divergent edit + merge runs") callback {
             _, st, _ = sh(prep2)
             // merge with conflict may exit nonzero; we don't assert on st.
-            aeocha.assert_eq(fw, 1, 1, "trivial — prep ran")
+            spec.assert_eq(1, 1, "trivial — prep ran")
         }
 
-        aeocha.it("merge produced conflict markers") callback {
+        spec.it("merge produced conflict markers") callback {
             out, _, _ = sh(grep_conflict)
-            aeocha.expect_stdout_contains(fw, out, "yes",
+            testing.expect_stdout_contains(out, "yes",
                 "<<<<<<< MINE and >>>>>>> THEIRS both present")
         }
 
-        aeocha.it("status shows C for src-branch/main.c") callback {
+        spec.it("status shows C for src-branch/main.c") callback {
             out, _, _ = sh(count_c_lines)
-            aeocha.expect_stdout_contains(fw, out, "1",
+            testing.expect_stdout_contains(out, "1",
                 "exactly one C line")
         }
 
-        aeocha.it("commit refused while conflict stands") callback {
+        spec.it("commit refused while conflict stands") callback {
             _, st, _ = sh(refused_commit)
-            aeocha.assert_not_eq(fw, st, 0,
+            spec.assert_not_eq(st, 0,
                 "commit during conflict should fail")
         }
 
-        aeocha.it("resolve --accept mine + status shows M") callback {
+        spec.it("resolve --accept mine + status shows M") callback {
             _, st, _ = sh(resolve_mine)
-            aeocha.expect_exit(fw, st, 0, "resolve exit 0")
+            testing.expect_exit(st, 0, "resolve exit 0")
             r1, _, _ = sh(cat_branch_post)
-            aeocha.expect_stdout_contains(fw, r1, "local divergent",
+            testing.expect_stdout_contains(r1, "local divergent",
                 "branch file now has local content")
             r2, _, _ = sh(count_m_branch)
-            aeocha.expect_stdout_contains(fw, r2, "1",
+            testing.expect_stdout_contains(r2, "1",
                 "exactly one M after resolve-mine")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

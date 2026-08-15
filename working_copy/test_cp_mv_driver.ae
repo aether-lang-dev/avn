@@ -4,7 +4,8 @@
 // Aether driver for avn cp + mv on a WC, with commit round-trip.
 // Round 241. Migrated from working_copy/test_cp_mv.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_CP_MV_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -77,97 +78,97 @@ main() {
     main_c_curl     = string.concat("curl -s -o /dev/null -w '%{http_code}' ", base)
     main_c_curl     = string.concat(main_c_curl, "/rev/4/cat/src/main.c")
 
-    aeocha.describe(fw, "avn cp + mv on a WC, commit round-trip") {
+    spec.describe(fw, "avn cp + mv on a WC, commit round-trip") {
 
-        aeocha.it("prep: checkout exit 0") callback {
-            aeocha.expect_exit(fw, prep_st_, 0, "checkout exit 0")
+        spec.it("prep: checkout exit 0") callback {
+            testing.expect_exit(prep_st_, 0, "checkout exit 0")
         }
 
-        aeocha.it("cp README README.bak prints 'A README.bak'") callback {
+        spec.it("cp README README.bak prints 'A README.bak'") callback {
             out, status, _ = sh(cp_readme)
-            aeocha.expect_exit(fw, status, 0, "cp exit 0")
-            aeocha.expect_stdout_contains(fw, out, "A         README.bak",
+            testing.expect_exit(status, 0, "cp exit 0")
+            testing.expect_stdout_contains(out, "A         README.bak",
                 "cp announces add")
         }
 
-        aeocha.it("cp leaves source intact and copies content") callback {
+        spec.it("cp leaves source intact and copies content") callback {
             r1, _, _ = sh(cat_readme_wc)
             r2, _, _ = sh(cat_bak_wc)
-            aeocha.expect_stdout_contains(fw, r1, "Hello", "README still says Hello")
-            aeocha.expect_stdout_contains(fw, r2, "Hello", "README.bak got Hello")
+            testing.expect_stdout_contains(r1, "Hello", "README still says Hello")
+            testing.expect_stdout_contains(r2, "Hello", "README.bak got Hello")
         }
 
-        aeocha.it("status shows A README.bak") callback {
+        spec.it("status shows A README.bak") callback {
             out, _, _ = sh(status_sorted)
-            aeocha.expect_stdout_contains(fw, out, "A       README.bak",
+            testing.expect_stdout_contains(out, "A       README.bak",
                 "status announces A README.bak")
         }
 
-        aeocha.it("mv src/main.c src/new_main.c prints A + D") callback {
+        spec.it("mv src/main.c src/new_main.c prints A + D") callback {
             out, status, _ = sh(mv_main)
-            aeocha.expect_exit(fw, status, 0, "mv exit 0")
-            aeocha.expect_stdout_contains(fw, out, "A         src/new_main.c",
+            testing.expect_exit(status, 0, "mv exit 0")
+            testing.expect_stdout_contains(out, "A         src/new_main.c",
                 "mv announces add")
-            aeocha.expect_stdout_contains(fw, out, "D         src/main.c",
+            testing.expect_stdout_contains(out, "D         src/main.c",
                 "mv announces delete")
         }
 
-        aeocha.it("src/main.c gone, src/new_main.c present with body") callback {
+        spec.it("src/main.c gone, src/new_main.c present with body") callback {
             r1, _, _ = sh(test_main_gone)
-            aeocha.expect_stdout_contains(fw, r1, "absent",
+            testing.expect_stdout_contains(r1, "absent",
                 "src/main.c removed from disk")
             r2, _, _ = sh(cat_new_main)
-            aeocha.expect_stdout_contains(fw, r2, "int main() { return 42; }",
+            testing.expect_stdout_contains(r2, "int main() { return 42; }",
                 "src/new_main.c carries body")
         }
 
-        aeocha.it("status shows A new_main.c and D main.c") callback {
+        spec.it("status shows A new_main.c and D main.c") callback {
             out, _, _ = sh(status_plain)
-            aeocha.expect_stdout_contains(fw, out, "src/new_main.c",
+            testing.expect_stdout_contains(out, "src/new_main.c",
                 "new_main.c listed in status")
-            aeocha.expect_stdout_contains(fw, out, "src/main.c",
+            testing.expect_stdout_contains(out, "src/main.c",
                 "main.c listed in status")
         }
 
-        aeocha.it("cp of unknown source fails nonzero") callback {
+        spec.it("cp of unknown source fails nonzero") callback {
             _, status, _ = sh(cp_unknown)
-            aeocha.assert_not_eq(fw, status, 0,
+            spec.assert_not_eq(status, 0,
                 "cp of nosuchfile should fail")
         }
 
-        aeocha.it("cp onto existing dst fails nonzero") callback {
+        spec.it("cp onto existing dst fails nonzero") callback {
             _, status, _ = sh(cp_overwrite)
-            aeocha.assert_not_eq(fw, status, 0,
+            spec.assert_not_eq(status, 0,
                 "cp onto existing dst should fail")
         }
 
-        aeocha.it("commit returns rev 4") callback {
+        spec.it("commit returns rev 4") callback {
             out, status, _ = sh(commit_cmd)
-            aeocha.expect_exit(fw, status, 0, "commit exit 0")
-            aeocha.expect_stdout_contains(fw, out, "Committed revision 4.",
+            testing.expect_exit(status, 0, "commit exit 0")
+            testing.expect_stdout_contains(out, "Committed revision 4.",
                 "commit announces rev 4")
         }
 
-        aeocha.it("remote README.bak fetches Hello") callback {
+        spec.it("remote README.bak fetches Hello") callback {
             out, status, _ = sh(cat_remote_bak)
-            aeocha.expect_exit(fw, status, 0, "remote cat exit 0")
-            aeocha.expect_stdout_contains(fw, out, "Hello",
+            testing.expect_exit(status, 0, "remote cat exit 0")
+            testing.expect_stdout_contains(out, "Hello",
                 "remote README.bak content")
         }
 
-        aeocha.it("remote new_main.c fetches body") callback {
+        spec.it("remote new_main.c fetches body") callback {
             out, status, _ = sh(cat_remote_new_main)
-            aeocha.expect_exit(fw, status, 0, "remote cat exit 0")
-            aeocha.expect_stdout_contains(fw, out, "int main() { return 42; }",
+            testing.expect_exit(status, 0, "remote cat exit 0")
+            testing.expect_stdout_contains(out, "int main() { return 42; }",
                 "remote new_main.c content")
         }
 
-        aeocha.it("remote src/main.c at r4 → 404") callback {
+        spec.it("remote src/main.c at r4 → 404") callback {
             out, _, _ = sh(main_c_curl)
-            aeocha.expect_stdout_contains(fw, out, "404",
+            testing.expect_stdout_contains(out, "404",
                 "main.c gone at r4 (curl reports 404)")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

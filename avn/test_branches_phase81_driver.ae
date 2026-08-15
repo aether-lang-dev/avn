@@ -4,7 +4,8 @@
 // Aether driver for branch infrastructure + default `main` + path-rev index.
 // Round 254. Migrated from avn/test_branches_phase81.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin    = os_getenv("AVN_BIN")
     admin_bin  = os_getenv("ADMIN_BIN")
     server_bin = os_getenv("SERVER_BIN")
@@ -136,102 +137,102 @@ main() {
     cleanup = string.concat(cleanup, " ")
     cleanup = string.concat(cleanup, wc)
 
-    aeocha.describe(fw, "branch infra + default main + path-rev index") {
+    spec.describe(fw, "branch infra + default main + path-rev index") {
 
-        aeocha.it("setup: avnadmin create + spawn server") callback {
+        spec.it("setup: avnadmin create + spawn server") callback {
             _, st, _ = sh(setup)
-            aeocha.expect_exit(fw, st, 0, "create exit 0")
+            testing.expect_exit(st, 0, "create exit 0")
             sh(spawn_srv)
         }
 
         // (A) layout
-        aeocha.it("(A) branches/main/head + revs + spec exist") callback {
+        spec.it("(A) branches/main/head + revs + spec exist") callback {
             r1, _, _ = sh(test_main_head)
-            aeocha.expect_stdout_contains(fw, r1, "1", "head present")
+            testing.expect_stdout_contains(r1, "1", "head present")
             r2, _, _ = sh(test_main_revs)
-            aeocha.expect_stdout_contains(fw, r2, "1", "revs dir present")
+            testing.expect_stdout_contains(r2, "1", "revs dir present")
             r3, _, _ = sh(test_rev0_blob)
-            aeocha.expect_stdout_contains(fw, r3, "1", "revs/00/00/000000 present")
+            testing.expect_stdout_contains(r3, "1", "revs/00/00/000000 present")
             r4, _, _ = sh(cat_main_head)
-            aeocha.expect_stdout_contains(fw, r4, "rev=0", "main head = rev=0")
+            testing.expect_stdout_contains(r4, "rev=0", "main head = rev=0")
             r5, _, _ = sh(test_main_spec)
-            aeocha.expect_stdout_contains(fw, r5, "1", "spec present")
+            testing.expect_stdout_contains(r5, "1", "spec present")
         }
 
         // (B) path_rev table
-        aeocha.it("(B) path_rev table defined in rep-cache.db") callback {
+        spec.it("(B) path_rev table defined in rep-cache.db") callback {
             out, _, _ = sh(schema_check)
-            aeocha.expect_stdout_contains(fw, out, "1", "schema present")
+            testing.expect_stdout_contains(out, "1", "schema present")
         }
 
         // populate
-        aeocha.it("populate: WC commit lands rev 1") callback {
+        spec.it("populate: WC commit lands rev 1") callback {
             _, st, _ = sh(populate)
-            aeocha.expect_exit(fw, st, 0, "populate exit 0")
+            testing.expect_exit(st, 0, "populate exit 0")
         }
 
         // (H) heads advanced
-        aeocha.it("(H) legacy head = 1, per-branch head = rev=1") callback {
+        spec.it("(H) legacy head = 1, per-branch head = rev=1") callback {
             r1, _, _ = sh(cat_legacy_head)
-            aeocha.expect_stdout_contains(fw, r1, "1", "legacy head")
+            testing.expect_stdout_contains(r1, "1", "legacy head")
             r2, _, _ = sh(cat_main_head)
-            aeocha.expect_stdout_contains(fw, r2, "rev=1", "branch head")
+            testing.expect_stdout_contains(r2, "rev=1", "branch head")
         }
 
         // (B continued) path_rev rows
-        aeocha.it("(B) path_rev has 3 rows for rev 1") callback {
+        spec.it("(B) path_rev has 3 rows for rev 1") callback {
             out, _, _ = sh(sql_count_r1)
-            aeocha.expect_stdout_contains(fw, out, "3", "3 rows")
+            testing.expect_stdout_contains(out, "3", "3 rows")
             r2, _, _ = sh(sql_main_c)
-            aeocha.expect_stdout_contains(fw, r2, "1",
+            testing.expect_stdout_contains(r2, "1",
                 "src/main.c@r1 branch=main row")
         }
 
         // (C) rev0 blob has 'branch: main'
-        aeocha.it("(C) rev0 blob carries branch: main") callback {
+        spec.it("(C) rev0 blob carries branch: main") callback {
             out, _, _ = sh(rev0_blob_check)
-            aeocha.expect_stdout_contains(fw, out, "1",
+            testing.expect_stdout_contains(out, "1",
                 "branch: main found")
         }
 
         // (D) /info
-        aeocha.it("(D) /info advertises default_branch + branches list") callback {
+        spec.it("(D) /info advertises default_branch + branches list") callback {
             r1, _, _ = sh(info_grep_default)
-            aeocha.expect_stdout_contains(fw, r1, "1", "default_branch present")
+            testing.expect_stdout_contains(r1, "1", "default_branch present")
             r2, _, _ = sh(info_grep_branches)
-            aeocha.expect_stdout_contains(fw, r2, "1", "branches[] has main")
+            testing.expect_stdout_contains(r2, "1", "branches[] has main")
         }
 
         // (E) avn branches
-        aeocha.it("(E) avn branches lists main") callback {
+        spec.it("(E) avn branches lists main") callback {
             out, _, _ = sh(svn_branches)
-            aeocha.expect_stdout_contains(fw, out, "main", "main listed")
+            testing.expect_stdout_contains(out, "main", "main listed")
         }
 
         // (F) legacy ops
-        aeocha.it("(F) legacy avn cat works") callback {
+        spec.it("(F) legacy avn cat works") callback {
             out, _, _ = sh(legacy_cat)
-            aeocha.expect_stdout_contains(fw, out, "hello", "cat README.md")
+            testing.expect_stdout_contains(out, "hello", "cat README.md")
         }
 
-        aeocha.it("(F) legacy avn log works") callback {
+        spec.it("(F) legacy avn log works") callback {
             out, _, _ = sh(legacy_log)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 'initial content' line")
+            testing.expect_stdout_contains(out, "1", "1 'initial content' line")
         }
 
         // (G) branch URL doesn't crash CLI
-        aeocha.it("(G) branch-explicit URL doesn't crash CLI") callback {
+        spec.it("(G) branch-explicit URL doesn't crash CLI") callback {
             out, _, _ = sh(branch_url_info)
-            aeocha.expect_stdout_contains(fw, out, "1",
+            testing.expect_stdout_contains(out, "1",
                 "got a recognised stdout line")
         }
 
-        aeocha.it("cleanup: kill server + rm repo/WC") callback {
+        spec.it("cleanup: kill server + rm repo/WC") callback {
             sh(kill_srv)
             sh(cleanup)
-            aeocha.assert_eq(fw, 1, 1, "trivial — best-effort cleanup")
+            spec.assert_eq(1, 1, "trivial — best-effort cleanup")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

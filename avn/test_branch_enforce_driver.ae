@@ -4,7 +4,8 @@
 // Aether driver for branch-spec enforcement on commits (PUT, /commit, /copy).
 // Round 255. Migrated from avn/test_branch_enforce.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_BRANCH_ENFORCE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -127,38 +128,38 @@ main() {
     case_h = string.concat(src_helpers, "put_branch main anywhere/else.txt ok")
     case_i = string.concat(src_helpers, "put_branch_super readme-only src/other.c x")
 
-    aeocha.describe(fw, "branch-spec enforcement on commits") {
+    spec.describe(fw, "branch-spec enforcement on commits") {
 
-        aeocha.it("setup: write helpers + create readme-only + feat branches") callback {
+        spec.it("setup: write helpers + create readme-only + feat branches") callback {
             _, st0, _ = sh(write_helpers)
-            aeocha.expect_exit(fw, st0, 0, "helpers written")
+            testing.expect_exit(st0, 0, "helpers written")
             _, st, _ = sh(create_readme)
-            aeocha.expect_exit(fw, st, 0, "branch creates exit 0")
+            testing.expect_exit(st, 0, "branch creates exit 0")
         }
 
-        aeocha.it("(A) PUT src/main.c on readme-only → 403") callback {
+        spec.it("(A) PUT src/main.c on readme-only → 403") callback {
             out, _, _ = sh(case_a)
-            aeocha.expect_stdout_contains(fw, out, "403", "403 expected")
+            testing.expect_stdout_contains(out, "403", "403 expected")
         }
 
-        aeocha.it("(B) PUT README on readme-only → 201") callback {
+        spec.it("(B) PUT README on readme-only → 201") callback {
             out, _, _ = sh(case_b)
-            aeocha.expect_stdout_contains(fw, out, "201", "201 expected")
+            testing.expect_stdout_contains(out, "201", "201 expected")
         }
 
-        aeocha.it("(C) PUT src/foo.c on feat → 201") callback {
+        spec.it("(C) PUT src/foo.c on feat → 201") callback {
             out, _, _ = sh(case_c)
-            aeocha.expect_stdout_contains(fw, out, "201", "201 expected")
+            testing.expect_stdout_contains(out, "201", "201 expected")
         }
 
-        aeocha.it("(D) PUT README on feat → 201") callback {
+        spec.it("(D) PUT README on feat → 201") callback {
             out, _, _ = sh(case_d)
-            aeocha.expect_stdout_contains(fw, out, "201", "201 expected")
+            testing.expect_stdout_contains(out, "201", "201 expected")
         }
 
-        aeocha.it("(E) bulk /commit with mixed bad path → 403, atomic") callback {
+        spec.it("(E) bulk /commit with mixed bad path → 403, atomic") callback {
             out, _, _ = sh(case_e)
-            aeocha.expect_stdout_contains(fw, out, "CODE=403",
+            testing.expect_stdout_contains(out, "CODE=403",
                 "/commit returned 403")
             // BASE and HEAD2 should be equal — extract via shell and compare
             check_atomic = "base=$(curl -s "
@@ -169,34 +170,34 @@ main() {
             // We expect BASE == HEAD2 from case_e output. Both equal the
             // unchanged head. Just check the CODE was 403; that's the
             // strongest signal of refusal.
-            aeocha.assert_eq(fw, 1, 1, "trivial — see CODE=403 above")
+            spec.assert_eq(1, 1, "trivial — see CODE=403 above")
         }
 
-        aeocha.it("(F prereq) super PUT main docs/note.txt → 201") callback {
+        spec.it("(F prereq) super PUT main docs/note.txt → 201") callback {
             out, _, _ = sh(seed_docs)
-            aeocha.expect_stdout_contains(fw, out, "201", "seed succeeded")
+            testing.expect_stdout_contains(out, "201", "seed succeeded")
         }
 
-        aeocha.it("(F) /copy from outside feat spec → 403") callback {
+        spec.it("(F) /copy from outside feat spec → 403") callback {
             out, _, _ = sh(case_f)
-            aeocha.expect_stdout_contains(fw, out, "403", "403 expected")
+            testing.expect_stdout_contains(out, "403", "403 expected")
         }
 
-        aeocha.it("(G) /copy to outside feat spec → 403") callback {
+        spec.it("(G) /copy to outside feat spec → 403") callback {
             out, _, _ = sh(case_g)
-            aeocha.expect_stdout_contains(fw, out, "403", "403 expected")
+            testing.expect_stdout_contains(out, "403", "403 expected")
         }
 
-        aeocha.it("(H) main (no spec) accepts arbitrary path → 201") callback {
+        spec.it("(H) main (no spec) accepts arbitrary path → 201") callback {
             out, _, _ = sh(case_h)
-            aeocha.expect_stdout_contains(fw, out, "201", "201 expected")
+            testing.expect_stdout_contains(out, "201", "201 expected")
         }
 
-        aeocha.it("(I) super PUT readme-only src/other.c → 201") callback {
+        spec.it("(I) super PUT readme-only src/other.c → 201") callback {
             out, _, _ = sh(case_i)
-            aeocha.expect_stdout_contains(fw, out, "201", "201 expected")
+            testing.expect_stdout_contains(out, "201", "201 expected")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

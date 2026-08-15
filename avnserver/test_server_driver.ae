@@ -4,7 +4,8 @@
 // Aether driver for the avnserver HTTP endpoint suite.
 // Round 256. Migrated from avnserver/test_server.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     port = os_getenv("TEST_SERVER_PORT")
     base = string.concat("http://127.0.0.1:", string.concat(port, "/repos/demo"))
 
@@ -207,130 +208,130 @@ main() {
     cp_notfound_body_  = string.concat(string.concat(post_body,
         "-d '{\"base_rev\":3,\"from_path\":\"nosuch_path_xyz\",\"to_path\":\"b\",\"author\":\"x\",\"log\":\"y\"}' "), copy_url)
 
-    aeocha.describe(fw, "avnserver HTTP endpoint suite") {
+    spec.describe(fw, "avnserver HTTP endpoint suite") {
 
         // info
-        aeocha.it("/info head == 3") callback {
+        spec.it("/info head == 3") callback {
             out, _, _ = sh(info_head)
-            aeocha.expect_stdout_contains(fw, out, "3", "head 3")
+            testing.expect_stdout_contains(out, "3", "head 3")
         }
 
-        aeocha.it("/info name == demo") callback {
+        spec.it("/info name == demo") callback {
             out, _, _ = sh(info_name)
-            aeocha.expect_stdout_contains(fw, out, "demo", "name demo")
+            testing.expect_stdout_contains(out, "demo", "name demo")
         }
 
         // log
-        aeocha.it("/log count == 4") callback {
+        spec.it("/log count == 4") callback {
             out, _, _ = sh(log_count)
-            aeocha.expect_stdout_contains(fw, out, "4", "log entries 4")
+            testing.expect_stdout_contains(out, "4", "log entries 4")
         }
 
-        aeocha.it("/log entries[1] author == alice") callback {
+        spec.it("/log entries[1] author == alice") callback {
             out, _, _ = sh(log_alice1)
-            aeocha.expect_stdout_contains(fw, out, "alice", "alice author")
+            testing.expect_stdout_contains(out, "alice", "alice author")
         }
 
-        aeocha.it("/log entries[2] msg == 'answer to everything'") callback {
+        spec.it("/log entries[2] msg == 'answer to everything'") callback {
             out, _, _ = sh(log_bob2)
-            aeocha.expect_stdout_contains(fw, out, "answer to everything", "msg")
+            testing.expect_stdout_contains(out, "answer to everything", "msg")
         }
 
         // rev/2/info
-        aeocha.it("/rev/2/info author == bob") callback {
+        spec.it("/rev/2/info author == bob") callback {
             out, _, _ = sh(rev2_author)
-            aeocha.expect_stdout_contains(fw, out, "bob", "rev2 author")
+            testing.expect_stdout_contains(out, "bob", "rev2 author")
         }
 
         // cat
-        aeocha.it("cat r1 README == Hello") callback {
+        spec.it("cat r1 README == Hello") callback {
             out, _, _ = sh(cat_r1_readme)
-            aeocha.expect_stdout_contains(fw, out, "Hello", "README content")
+            testing.expect_stdout_contains(out, "Hello", "README content")
         }
 
-        aeocha.it("cat r2 src/main.c == 'return 42'") callback {
+        spec.it("cat r2 src/main.c == 'return 42'") callback {
             out, _, _ = sh(cat_r2_main)
-            aeocha.expect_stdout_contains(fw, out, "return 42", "r2 content")
+            testing.expect_stdout_contains(out, "return 42", "r2 content")
         }
 
-        aeocha.it("cat r1 src/main.c == 'return 0'") callback {
+        spec.it("cat r1 src/main.c == 'return 0'") callback {
             out, _, _ = sh(cat_r1_main)
-            aeocha.expect_stdout_contains(fw, out, "return 0", "r1 content")
+            testing.expect_stdout_contains(out, "return 0", "r1 content")
         }
 
         // list
-        aeocha.it("list r1 count == 3") callback {
+        spec.it("list r1 count == 3") callback {
             out, _, _ = sh(list_r1_count)
-            aeocha.expect_stdout_contains(fw, out, "3", "r1 list 3 entries")
+            testing.expect_stdout_contains(out, "3", "r1 list 3 entries")
         }
 
-        aeocha.it("list r1 [0].name == LICENSE") callback {
+        spec.it("list r1 [0].name == LICENSE") callback {
             out, _, _ = sh(list_r1_first)
-            aeocha.expect_stdout_contains(fw, out, "LICENSE", "first entry")
+            testing.expect_stdout_contains(out, "LICENSE", "first entry")
         }
 
-        aeocha.it("list r3 count == 2") callback {
+        spec.it("list r3 count == 2") callback {
             out, _, _ = sh(list_r3_count)
-            aeocha.expect_stdout_contains(fw, out, "2", "r3 list 2 entries")
+            testing.expect_stdout_contains(out, "2", "r3 list 2 entries")
         }
 
-        aeocha.it("list r2 /src count == 1") callback {
+        spec.it("list r2 /src count == 1") callback {
             out, _, _ = sh(list_r2_src)
-            aeocha.expect_stdout_contains(fw, out, "1", "r2 src list 1 entry")
+            testing.expect_stdout_contains(out, "1", "r2 src list 1 entry")
         }
 
         // 404s
-        aeocha.it("r3 cat LICENSE → 404") callback {
+        spec.it("r3 cat LICENSE → 404") callback {
             out, _, _ = sh(code_r3_lic)
-            aeocha.expect_stdout_contains(fw, out, "404", "404")
+            testing.expect_stdout_contains(out, "404", "404")
         }
 
-        aeocha.it("unknown repo /info → 404") callback {
+        spec.it("unknown repo /info → 404") callback {
             out, _, _ = sh(code_nosuch)
-            aeocha.expect_stdout_contains(fw, out, "404", "404")
+            testing.expect_stdout_contains(out, "404", "404")
         }
 
         // POST /commit
-        aeocha.it("POST /commit returns rev 4") callback {
+        spec.it("POST /commit returns rev 4") callback {
             out, _, _ = sh(commit_post)
-            aeocha.expect_stdout_contains(fw, out, "4", "rev 4")
+            testing.expect_stdout_contains(out, "4", "rev 4")
         }
 
-        aeocha.it("head after commit == 4") callback {
+        spec.it("head after commit == 4") callback {
             out, _, _ = sh(head_after)
-            aeocha.expect_stdout_contains(fw, out, "4", "head 4")
+            testing.expect_stdout_contains(out, "4", "head 4")
         }
 
-        aeocha.it("cat r4 CHANGELOG has new content") callback {
+        spec.it("cat r4 CHANGELOG has new content") callback {
             out, _, _ = sh(cat_r4_changelog)
-            aeocha.expect_stdout_contains(fw, out, "// added by HTTP client",
+            testing.expect_stdout_contains(out, "// added by HTTP client",
                 "CHANGELOG content")
         }
 
-        aeocha.it("r4 cat src/main.c → 404 (deleted)") callback {
+        spec.it("r4 cat src/main.c → 404 (deleted)") callback {
             out, _, _ = sh(code_r4_main)
-            aeocha.expect_stdout_contains(fw, out, "404", "404")
+            testing.expect_stdout_contains(out, "404", "404")
         }
 
-        aeocha.it("r3 cat src/main.c preserved (immutability)") callback {
+        spec.it("r3 cat src/main.c preserved (immutability)") callback {
             out, _, _ = sh(cat_r3_main)
-            aeocha.expect_stdout_contains(fw, out, "return 42", "r3 preserved")
+            testing.expect_stdout_contains(out, "return 42", "r3 preserved")
         }
 
-        aeocha.it("/log count after commit == 5") callback {
+        spec.it("/log count after commit == 5") callback {
             out, _, _ = sh(log_count_after)
-            aeocha.expect_stdout_contains(fw, out, "5", "5 entries")
+            testing.expect_stdout_contains(out, "5", "5 entries")
         }
 
         // Malformed + missing repo
-        aeocha.it("malformed commit body → 400") callback {
+        spec.it("malformed commit body → 400") callback {
             out, _, _ = sh(bad_commit)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
 
-        aeocha.it("commit on missing repo → 404") callback {
+        spec.it("commit on missing repo → 404") callback {
             out, _, _ = sh(commit_nosuch)
-            aeocha.expect_stdout_contains(fw, out, "404", "404")
+            testing.expect_stdout_contains(out, "404", "404")
         }
 
         // ───────────────────────────────────────────────────────
@@ -345,124 +346,124 @@ main() {
         // ───────────────────────────────────────────────────────
 
         // ── status assertions ──
-        aeocha.it("R288 empty body → 400") callback {
+        spec.it("R288 empty body → 400") callback {
             out, _, _ = sh(empty_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R288 missing base_rev → 400") callback {
+        spec.it("R288 missing base_rev → 400") callback {
             out, _, _ = sh(miss_base_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R288 missing author → 400") callback {
+        spec.it("R288 missing author → 400") callback {
             out, _, _ = sh(miss_author_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R288 parent_sha sent for base_rev=0 → 409") callback {
+        spec.it("R288 parent_sha sent for base_rev=0 → 409") callback {
             out, _, _ = sh(bad_psha_status)
-            aeocha.expect_stdout_contains(fw, out, "409", "409")
+            testing.expect_stdout_contains(out, "409", "409")
         }
-        aeocha.it("R288 unknown edit op → 400") callback {
+        spec.it("R288 unknown edit op → 400") callback {
             out, _, _ = sh(unknown_op_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R288 add-file missing content → 400") callback {
+        spec.it("R288 add-file missing content → 400") callback {
             out, _, _ = sh(miss_content_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R288 client svn:mergeinfo → 400") callback {
+        spec.it("R288 client svn:mergeinfo → 400") callback {
             out, _, _ = sh(bad_prop_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
 
         // ── body-message assertions (the R288 specificity contract) ──
-        aeocha.it("R288 empty body message names 'empty body'") callback {
+        spec.it("R288 empty body message names 'empty body'") callback {
             out, _, _ = sh(empty_body_)
-            aeocha.expect_stdout_contains(fw, out, "empty body", "empty body msg")
+            testing.expect_stdout_contains(out, "empty body", "empty body msg")
         }
-        aeocha.it("R288 malformed JSON message names 'malformed JSON'") callback {
+        spec.it("R288 malformed JSON message names 'malformed JSON'") callback {
             out, _, _ = sh(malformed_body)
-            aeocha.expect_stdout_contains(fw, out, "malformed JSON", "malformed JSON msg")
+            testing.expect_stdout_contains(out, "malformed JSON", "malformed JSON msg")
         }
         // R289 — parse_strict carries line:col info in the message
         // ("<reason> at <L>:<C>"). Pin the " at " framing so we
         // surface a regression if std.json drops the location text.
-        aeocha.it("R289 malformed JSON message includes line:col location") callback {
+        spec.it("R289 malformed JSON message includes line:col location") callback {
             out, _, _ = sh(malformed_body)
-            aeocha.expect_stdout_contains(fw, out, " at ", "line:col location present")
+            testing.expect_stdout_contains(out, " at ", "line:col location present")
         }
-        aeocha.it("R288 missing base_rev message names 'base_rev'") callback {
+        spec.it("R288 missing base_rev message names 'base_rev'") callback {
             out, _, _ = sh(miss_base_body_)
-            aeocha.expect_stdout_contains(fw, out, "base_rev", "base_rev msg")
+            testing.expect_stdout_contains(out, "base_rev", "base_rev msg")
         }
-        aeocha.it("R288 missing author message names 'author'") callback {
+        spec.it("R288 missing author message names 'author'") callback {
             out, _, _ = sh(miss_author_body_)
-            aeocha.expect_stdout_contains(fw, out, "author", "author msg")
+            testing.expect_stdout_contains(out, "author", "author msg")
         }
-        aeocha.it("R288 parent_sha mismatch message names 'out of date'") callback {
+        spec.it("R288 parent_sha mismatch message names 'out of date'") callback {
             out, _, _ = sh(bad_psha_body_)
-            aeocha.expect_stdout_contains(fw, out, "out of date", "out of date msg")
+            testing.expect_stdout_contains(out, "out of date", "out of date msg")
         }
-        aeocha.it("R288 unknown op message names 'banana'") callback {
+        spec.it("R288 unknown op message names 'banana'") callback {
             out, _, _ = sh(unknown_op_body_)
-            aeocha.expect_stdout_contains(fw, out, "banana", "banana op msg")
+            testing.expect_stdout_contains(out, "banana", "banana op msg")
         }
-        aeocha.it("R288 missing content message names 'content'") callback {
+        spec.it("R288 missing content message names 'content'") callback {
             out, _, _ = sh(miss_content_body_)
-            aeocha.expect_stdout_contains(fw, out, "content", "content msg")
+            testing.expect_stdout_contains(out, "content", "content msg")
         }
-        aeocha.it("R288 svn:mergeinfo message names 'svn:mergeinfo'") callback {
+        spec.it("R288 svn:mergeinfo message names 'svn:mergeinfo'") callback {
             out, _, _ = sh(bad_prop_body_)
-            aeocha.expect_stdout_contains(fw, out, "svn:mergeinfo", "svn:mergeinfo msg")
+            testing.expect_stdout_contains(out, "svn:mergeinfo", "svn:mergeinfo msg")
         }
 
         // ── R292 — POST /copy structured-error contract ──
         // status assertions
-        aeocha.it("R292 copy empty body → 400") callback {
+        spec.it("R292 copy empty body → 400") callback {
             out, _, _ = sh(cp_empty_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R292 copy missing base_rev → 400") callback {
+        spec.it("R292 copy missing base_rev → 400") callback {
             out, _, _ = sh(cp_miss_base_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R292 copy missing from_path → 400") callback {
+        spec.it("R292 copy missing from_path → 400") callback {
             out, _, _ = sh(cp_miss_from_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R292 copy missing to_path → 400") callback {
+        spec.it("R292 copy missing to_path → 400") callback {
             out, _, _ = sh(cp_miss_to_status)
-            aeocha.expect_stdout_contains(fw, out, "400", "400")
+            testing.expect_stdout_contains(out, "400", "400")
         }
-        aeocha.it("R292 copy from_path missing at base_rev → 404") callback {
+        spec.it("R292 copy from_path missing at base_rev → 404") callback {
             out, _, _ = sh(cp_notfound_status)
-            aeocha.expect_stdout_contains(fw, out, "404", "404")
+            testing.expect_stdout_contains(out, "404", "404")
         }
         // body-message assertions (the R292 specificity contract)
-        aeocha.it("R292 copy empty body message names 'empty body'") callback {
+        spec.it("R292 copy empty body message names 'empty body'") callback {
             out, _, _ = sh(cp_empty_body_)
-            aeocha.expect_stdout_contains(fw, out, "empty body", "empty body msg")
+            testing.expect_stdout_contains(out, "empty body", "empty body msg")
         }
-        aeocha.it("R292 copy malformed JSON message includes line:col") callback {
+        spec.it("R292 copy malformed JSON message includes line:col") callback {
             out, _, _ = sh(cp_malformed_body)
-            aeocha.expect_stdout_contains(fw, out, " at ", "line:col location present")
+            testing.expect_stdout_contains(out, " at ", "line:col location present")
         }
-        aeocha.it("R292 copy missing base_rev names 'base_rev'") callback {
+        spec.it("R292 copy missing base_rev names 'base_rev'") callback {
             out, _, _ = sh(cp_miss_base_body_)
-            aeocha.expect_stdout_contains(fw, out, "base_rev", "base_rev msg")
+            testing.expect_stdout_contains(out, "base_rev", "base_rev msg")
         }
-        aeocha.it("R292 copy missing from_path names 'from_path'") callback {
+        spec.it("R292 copy missing from_path names 'from_path'") callback {
             out, _, _ = sh(cp_miss_from_body_)
-            aeocha.expect_stdout_contains(fw, out, "from_path", "from_path msg")
+            testing.expect_stdout_contains(out, "from_path", "from_path msg")
         }
-        aeocha.it("R292 copy missing to_path names 'to_path'") callback {
+        spec.it("R292 copy missing to_path names 'to_path'") callback {
             out, _, _ = sh(cp_miss_to_body_)
-            aeocha.expect_stdout_contains(fw, out, "to_path", "to_path msg")
+            testing.expect_stdout_contains(out, "to_path", "to_path msg")
         }
-        aeocha.it("R292 copy not-found names 'not found'") callback {
+        spec.it("R292 copy not-found names 'not found'") callback {
             out, _, _ = sh(cp_notfound_body_)
-            aeocha.expect_stdout_contains(fw, out, "not found", "not found msg")
+            testing.expect_stdout_contains(out, "not found", "not found msg")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

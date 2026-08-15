@@ -9,7 +9,8 @@
 // push reports "auto-merged" in its stdout, and Dir B's local file
 // now contains both edits.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -29,7 +30,7 @@ sh_(cmd: string) {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avnsync_bin = os_getenv("AVNSYNC_DRIVER_BIN")
     port        = os_getenv("AVNSYNC_AMERGE_PORT")
     url         = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -98,44 +99,44 @@ main() {
     cat_B = string.concat(cat_B, dirB)
     cat_B = string.concat(cat_B, "/README")
 
-    aeocha.describe(fw, "avnsync MB-I-4 — auto-merge surfacing") {
+    spec.describe(fw, "avnsync MB-I-4 — auto-merge surfacing") {
 
-        aeocha.it("round-1 prep — 2x init + A push + B pull exit 0") callback {
-            aeocha.expect_exit(fw, prep1_st, 0, "round-1 prep exit 0")
+        spec.it("round-1 prep — 2x init + A push + B pull exit 0") callback {
+            testing.expect_exit(prep1_st, 0, "round-1 prep exit 0")
         }
 
-        aeocha.it("dir A's line-1 push lands cleanly") callback {
-            aeocha.expect_exit(fw, diverge_A_st, 0, "A push exit 0")
+        spec.it("dir A's line-1 push lands cleanly") callback {
+            testing.expect_exit(diverge_A_st, 0, "A push exit 0")
         }
 
-        aeocha.it("dir B's line-3 push succeeds via server auto-merge") callback {
-            aeocha.expect_exit(fw, diverge_B_st, 0, "B push exit 0 (not 12/OOD)")
+        spec.it("dir B's line-3 push succeeds via server auto-merge") callback {
+            testing.expect_exit(diverge_B_st, 0, "B push exit 0 (not 12/OOD)")
         }
 
-        aeocha.it("dir B's push stdout names 'auto-merged'") callback {
-            aeocha.expect_stdout_contains(fw, diverge_B_out,
+        spec.it("dir B's push stdout names 'auto-merged'") callback {
+            testing.expect_stdout_contains(diverge_B_out,
                 "auto-merged",
                 "auto-merge surface line printed")
         }
 
-        aeocha.it("dir B's local README has dir A's edit (FIRST)") callback {
+        spec.it("dir B's local README has dir A's edit (FIRST)") callback {
             out, _, _ = sh_(cat_B)
-            aeocha.expect_stdout_contains(fw, out, "FIRST",
+            testing.expect_stdout_contains(out, "FIRST",
                 "A's line 1 edit landed in B's local file")
         }
 
-        aeocha.it("dir B's local README still has its own edit (THIRD)") callback {
+        spec.it("dir B's local README still has its own edit (THIRD)") callback {
             out, _, _ = sh_(cat_B)
-            aeocha.expect_stdout_contains(fw, out, "THIRD",
+            testing.expect_stdout_contains(out, "THIRD",
                 "B's line 3 edit preserved through the merge")
         }
 
-        aeocha.it("dir B's local README no longer contains the pre-merge line1") callback {
+        spec.it("dir B's local README no longer contains the pre-merge line1") callback {
             grep_B = "grep -c '^line1$' "
             grep_B = string.concat(grep_B, dirB)
             grep_B = string.concat(grep_B, "/README || true")
             out, _, _ = sh_(grep_B)
-            aeocha.expect_stdout_contains(fw, out, "0",
+            testing.expect_stdout_contains(out, "0",
                 "no `line1` line — merge write-back replaced it")
         }
     }
@@ -204,45 +205,45 @@ main() {
     cat_D = string.concat(cat_D, dirD)
     cat_D = string.concat(cat_D, "/CFL")
 
-    aeocha.describe(fw, "avnsync MB-I-5 — conflict-marker write-back") {
+    spec.describe(fw, "avnsync MB-I-5 — conflict-marker write-back") {
 
-        aeocha.it("round-2 prep — 2x init + C push + D pull exit 0") callback {
-            aeocha.expect_exit(fw, prep2_st, 0, "round-2 prep exit 0")
+        spec.it("round-2 prep — 2x init + C push + D pull exit 0") callback {
+            testing.expect_exit(prep2_st, 0, "round-2 prep exit 0")
         }
 
-        aeocha.it("dir C's line-2 push lands cleanly") callback {
-            aeocha.expect_exit(fw, diverge_C_st, 0, "C push exit 0")
+        spec.it("dir C's line-2 push lands cleanly") callback {
+            testing.expect_exit(diverge_C_st, 0, "C push exit 0")
         }
 
-        aeocha.it("dir D's overlapping-line push exits with code 5 (conflict)") callback {
-            aeocha.expect_exit(fw, diverge_D_st, 5,
+        spec.it("dir D's overlapping-line push exits with code 5 (conflict)") callback {
+            testing.expect_exit(diverge_D_st, 5,
                 "D push exit 5; pre-MB-I-5 would be 12 with no markers")
         }
 
-        aeocha.it("dir D's push stdout names 'conflict'") callback {
-            aeocha.expect_stdout_contains(fw, diverge_D_out,
+        spec.it("dir D's push stdout names 'conflict'") callback {
+            testing.expect_stdout_contains(diverge_D_out,
                 "conflict",
                 "conflict surfacing in push output")
         }
 
-        aeocha.it("dir D's local CFL carries diff3 conflict markers") callback {
+        spec.it("dir D's local CFL carries diff3 conflict markers") callback {
             out, _, _ = sh_(cat_D)
-            aeocha.expect_stdout_contains(fw, out, "<<<<<<<",
+            testing.expect_stdout_contains(out, "<<<<<<<",
                 "conflict marker `<<<<<<<` in local file")
         }
 
-        aeocha.it("dir D's local CFL has both edits inside the markers") callback {
+        spec.it("dir D's local CFL has both edits inside the markers") callback {
             out, _, _ = sh_(cat_D)
-            aeocha.expect_stdout_contains(fw, out, "MIDDLE_D",
+            testing.expect_stdout_contains(out, "MIDDLE_D",
                 "D's own edit preserved")
         }
 
-        aeocha.it("avnsync status surfaces dir D's CFL as C (conflict)") callback {
+        spec.it("avnsync status surfaces dir D's CFL as C (conflict)") callback {
             status_D = avnsync_bin
             status_D = string.concat(status_D, " status ")
             status_D = string.concat(status_D, dirD)
             out, _, _ = sh_(status_D)
-            aeocha.expect_stdout_contains(fw, out, "C CFL",
+            testing.expect_stdout_contains(out, "C CFL",
                 "status line shows C for conflict-markered file")
         }
     }
@@ -315,51 +316,51 @@ main() {
     od_F = string.concat(od_F, dirF)
     od_F = string.concat(od_F, "/BIN")
 
-    aeocha.describe(fw, "avnsync MB-I-6 — binary-conflict write-preserve") {
+    spec.describe(fw, "avnsync MB-I-6 — binary-conflict write-preserve") {
 
-        aeocha.it("round-3 prep — 2x init + E push BIN + F pull exit 0") callback {
-            aeocha.expect_exit(fw, prep3_st, 0, "round-3 prep exit 0")
+        spec.it("round-3 prep — 2x init + E push BIN + F pull exit 0") callback {
+            testing.expect_exit(prep3_st, 0, "round-3 prep exit 0")
         }
 
-        aeocha.it("dir E's binary push lands cleanly") callback {
-            aeocha.expect_exit(fw, diverge_E_st, 0, "E push exit 0")
+        spec.it("dir E's binary push lands cleanly") callback {
+            testing.expect_exit(diverge_E_st, 0, "E push exit 0")
         }
 
-        aeocha.it("dir F's binary push exits with code 6 (binary conflict)") callback {
-            aeocha.expect_exit(fw, diverge_F_st, 6,
+        spec.it("dir F's binary push exits with code 6 (binary conflict)") callback {
+            testing.expect_exit(diverge_F_st, 6,
                 "F push exit 6; binary conflict, no markers written")
         }
 
-        aeocha.it("dir F's push stdout names 'binary conflict'") callback {
-            aeocha.expect_stdout_contains(fw, diverge_F_out,
+        spec.it("dir F's push stdout names 'binary conflict'") callback {
+            testing.expect_stdout_contains(diverge_F_out,
                 "binary conflict",
                 "binary-conflict surfacing in push output")
         }
 
-        aeocha.it("dir F's push stdout names 'NOT modified'") callback {
-            aeocha.expect_stdout_contains(fw, diverge_F_out,
+        spec.it("dir F's push stdout names 'NOT modified'") callback {
+            testing.expect_stdout_contains(diverge_F_out,
                 "NOT modified",
                 "explicit local-file-not-touched message")
         }
 
-        aeocha.it("dir F's local BIN still has F's own content (no markers)") callback {
+        spec.it("dir F's local BIN still has F's own content (no markers)") callback {
             out, _, _ = sh_(od_F)
             // od -c renders our 'CCC\x00DDD\n' as `   C   C   C  \0   D   D   D  \n`.
-            aeocha.expect_stdout_contains(fw, out, "C   C   C",
+            testing.expect_stdout_contains(out, "C   C   C",
                 "CCC bytes intact — F's local file unchanged")
-            aeocha.expect_stdout_contains(fw, out, "D   D   D",
+            testing.expect_stdout_contains(out, "D   D   D",
                 "DDD bytes intact too")
         }
 
-        aeocha.it("dir F's local BIN has no diff3 markers") callback {
+        spec.it("dir F's local BIN has no diff3 markers") callback {
             grep_F = "grep -c '^<<<<<<< ' "
             grep_F = string.concat(grep_F, dirF)
             grep_F = string.concat(grep_F, "/BIN || true")
             out, _, _ = sh_(grep_F)
-            aeocha.expect_stdout_contains(fw, out, "0",
+            testing.expect_stdout_contains(out, "0",
                 "no `<<<<<<<` markers — server did NOT run diff3 on binary")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

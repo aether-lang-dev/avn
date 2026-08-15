@@ -6,7 +6,8 @@
 // file in the sync dir, wait for the next cycle to push, kill the
 // watcher, and verify the server received the change.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -26,7 +27,7 @@ sh_(cmd: string) {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avnsync_bin = os_getenv("AVNSYNC_DRIVER_BIN")
     avn_bin     = os_getenv("AVN_BIN")
     port        = os_getenv("AVNSYNC_WATCH_PORT")
@@ -83,15 +84,15 @@ main() {
     cat_remote = string.concat(cat_remote, url)
     cat_remote = string.concat(cat_remote, " WATCH_FILE")
 
-    aeocha.describe(fw, "avnsync watch — polling-loop sync") {
+    spec.describe(fw, "avnsync watch — polling-loop sync") {
 
-        aeocha.it("init succeeds") callback {
-            aeocha.expect_exit(fw, init_st, 0, "init exit 0")
+        spec.it("init succeeds") callback {
+            testing.expect_exit(init_st, 0, "init exit 0")
         }
 
-        aeocha.it("watch runs + accepts kill cleanly") callback {
+        spec.it("watch runs + accepts kill cleanly") callback {
             out, _, _ = sh_(run_cat)
-            aeocha.expect_stdout_contains(fw, out, "DONE",
+            testing.expect_stdout_contains(out, "DONE",
                 "outer bash pipeline ran to completion")
         }
 
@@ -101,13 +102,13 @@ main() {
         // stdio. The "server received the file" assertion below is
         // the load-bearing proof the watch loop ran.
 
-        aeocha.it("server received the file written during watch") callback {
+        spec.it("server received the file written during watch") callback {
             out, st, _ = sh_(cat_remote)
-            aeocha.expect_exit(fw, st, 0, "remote cat exit 0")
-            aeocha.expect_stdout_contains(fw, out, "first watch payload",
+            testing.expect_exit(st, 0, "remote cat exit 0")
+            testing.expect_stdout_contains(out, "first watch payload",
                 "server has the file pushed by the watch loop")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

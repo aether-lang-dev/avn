@@ -4,7 +4,8 @@
 // Aether driver for avn status test. Round 238.
 // Migrated from working_copy/test_status.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_STATUS_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -58,51 +59,51 @@ main() {
     restore_main_c = string.concat("printf 'int main() { return 42; }\\n' > ", string.concat(wc, "/src/main.c"))
     rm_newfile     = string.concat("rm ", string.concat(wc, "/newfile"))
 
-    aeocha.describe(fw, "avn status") {
+    spec.describe(fw, "avn status") {
 
-        aeocha.it("prep: clean checkout") callback {
-            aeocha.expect_exit(fw, co_st, 0, "checkout exit 0")
+        spec.it("prep: clean checkout") callback {
+            testing.expect_exit(co_st, 0, "checkout exit 0")
         }
 
-        aeocha.it("clean WC has empty status") callback {
+        spec.it("clean WC has empty status") callback {
             out, _, _ = sh(status_cmd)
-            aeocha.assert_str_eq(fw, out, "", "no status output")
+            spec.assert_str_eq(out, "", "no status output")
         }
 
-        aeocha.it("modified file shows M") callback {
+        spec.it("modified file shows M") callback {
             sh(mod_readme)
             out, _, _ = sh(status_cmd)
-            aeocha.expect_stdout_contains(fw, out, "M",
+            testing.expect_stdout_contains(out, "M",
                 "M flag present")
-            aeocha.expect_stdout_contains(fw, out, "README",
+            testing.expect_stdout_contains(out, "README",
                 "README in status")
         }
 
-        aeocha.it("modified + unversioned shows 2 lines") callback {
+        spec.it("modified + unversioned shows 2 lines") callback {
             sh(add_unver)
             out, _, _ = sh(status_sorted)
-            aeocha.expect_stdout_line_count(fw, out, 2, "2 status lines")
-            aeocha.expect_stdout_contains(fw, out, "M", "M for README")
-            aeocha.expect_stdout_contains(fw, out, "?", "? for newfile")
-            aeocha.expect_stdout_contains(fw, out, "newfile", "newfile listed")
+            testing.expect_stdout_line_count(out, 2, "2 status lines")
+            testing.expect_stdout_contains(out, "M", "M for README")
+            testing.expect_stdout_contains(out, "?", "? for newfile")
+            testing.expect_stdout_contains(out, "newfile", "newfile listed")
         }
 
-        aeocha.it("missing tracked file shows !") callback {
+        spec.it("missing tracked file shows !") callback {
             sh(rm_main)
             out, _, _ = sh(status_cmd)
-            aeocha.expect_stdout_contains(fw, out, "!", "! flag present")
-            aeocha.expect_stdout_contains(fw, out, "src/main.c",
+            testing.expect_stdout_contains(out, "!", "! flag present")
+            testing.expect_stdout_contains(out, "src/main.c",
                 "src/main.c shown missing")
         }
 
-        aeocha.it("fully restored WC has empty status") callback {
+        spec.it("fully restored WC has empty status") callback {
             sh(restore_readme)
             sh(restore_main_c)
             sh(rm_newfile)
             out, _, _ = sh(status_cmd)
-            aeocha.assert_str_eq(fw, out, "", "status empty after restore")
+            spec.assert_str_eq(out, "", "status empty after restore")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

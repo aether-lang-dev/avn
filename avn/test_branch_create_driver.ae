@@ -4,7 +4,8 @@
 // Aether driver for `avn branch create` + spec storage.
 // Round 250. Migrated from avn/test_branch_create.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_BRANCH_CREATE_PORT")
     repo    = os_getenv("TEST_BRANCH_CREATE_PATH")
@@ -121,95 +122,95 @@ main() {
     info_specs       = string.concat(info_curl, " | grep -c '\"specs\":{' || true")
     info_specs_ro    = string.concat(info_curl, " | grep -c '\"readme-only\":\\[\"README\"\\]' || true")
 
-    aeocha.describe(fw, "avn branch create + spec storage") {
+    spec.describe(fw, "avn branch create + spec storage") {
 
-        aeocha.it("(A) non-super refused — Created branch count = 0") callback {
+        spec.it("(A) non-super refused — Created branch count = 0") callback {
             out, _, _ = sh(non_super)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 created")
+            testing.expect_stdout_contains(out, "0", "0 created")
         }
 
-        aeocha.it("(B) super creates readme-only") callback {
+        spec.it("(B) super creates readme-only") callback {
             _, st, _ = sh(create_readme)
-            aeocha.expect_exit(fw, st, 0, "create exit 0")
+            testing.expect_exit(st, 0, "create exit 0")
             out, _, _ = sh(grep_readme_count)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 created")
+            testing.expect_stdout_contains(out, "1", "1 created")
         }
 
-        aeocha.it("(B) head file on disk") callback {
+        spec.it("(B) head file on disk") callback {
             out, _, _ = sh(test_head_exists)
-            aeocha.expect_stdout_contains(fw, out, "1", "head present")
+            testing.expect_stdout_contains(out, "1", "head present")
         }
 
-        aeocha.it("(B) spec body is README") callback {
+        spec.it("(B) spec body is README") callback {
             out, _, _ = sh(cat_spec_body)
-            aeocha.expect_stdout_contains(fw, out, "README", "spec = README")
+            testing.expect_stdout_contains(out, "README", "spec = README")
         }
 
-        aeocha.it("(C) readme-only tree at rev has README, no src") callback {
+        spec.it("(C) readme-only tree at rev has README, no src") callback {
             list, _, _ = sh(list_readme_rev)
-            aeocha.expect_stdout_contains(fw, list, "\"name\":\"README\"",
+            testing.expect_stdout_contains(list, "\"name\":\"README\"",
                 "tree includes README")
             // no-src check: we use grep-c to count
             no_src = "rev=$(grep -oE 'r[0-9]+' /tmp/avn_test_bc_readme.log | grep -oE '[0-9]+' | head -1); curl -s "
             no_src = string.concat(no_src, base)
             no_src = string.concat(no_src, "/rev/$rev/list | grep -c '\"name\":\"src\"' || true")
             r2, _, _ = sh(no_src)
-            aeocha.expect_stdout_contains(fw, r2, "0", "no src in tree")
+            testing.expect_stdout_contains(r2, "0", "no src in tree")
         }
 
-        aeocha.it("(D) feat created with src/** + README") callback {
+        spec.it("(D) feat created with src/** + README") callback {
             _, st, _ = sh(create_feat)
-            aeocha.expect_exit(fw, st, 0, "feat create exit 0")
+            testing.expect_exit(st, 0, "feat create exit 0")
             r1, _, _ = sh(grep_feat_count)
-            aeocha.expect_stdout_contains(fw, r1, "1", "1 created")
+            testing.expect_stdout_contains(r1, "1", "1 created")
         }
 
-        aeocha.it("(D) feat tree has README and src; src/main.c too") callback {
+        spec.it("(D) feat tree has README and src; src/main.c too") callback {
             list, _, _ = sh(list_feat_rev)
-            aeocha.expect_stdout_contains(fw, list, "\"name\":\"README\"",
+            testing.expect_stdout_contains(list, "\"name\":\"README\"",
                 "feat root has README")
-            aeocha.expect_stdout_contains(fw, list, "\"name\":\"src\"",
+            testing.expect_stdout_contains(list, "\"name\":\"src\"",
                 "feat root has src")
             list2, _, _ = sh(list_feat_src)
-            aeocha.expect_stdout_contains(fw, list2, "\"name\":\"main.c\"",
+            testing.expect_stdout_contains(list2, "\"name\":\"main.c\"",
                 "feat/src has main.c")
         }
 
-        aeocha.it("(E) no --include → usage 'at least one --include'") callback {
+        spec.it("(E) no --include → usage 'at least one --include'") callback {
             out, _, _ = sh(no_include)
-            aeocha.expect_stdout_contains(fw, out, "1", "usage msg present")
+            testing.expect_stdout_contains(out, "1", "usage msg present")
         }
 
-        aeocha.it("(F) duplicate branch name refused") callback {
+        spec.it("(F) duplicate branch name refused") callback {
             out, _, _ = sh(dup)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 created")
+            testing.expect_stdout_contains(out, "0", "0 created")
         }
 
-        aeocha.it("(G) unknown base refused") callback {
+        spec.it("(G) unknown base refused") callback {
             out, _, _ = sh(bad_base)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 created")
+            testing.expect_stdout_contains(out, "0", "0 created")
         }
 
-        aeocha.it("(H) branch list has main / readme-only / feat with globs") callback {
+        spec.it("(H) branch list has main / readme-only / feat with globs") callback {
             r1, _, _ = sh(list_grep_main)
-            aeocha.expect_stdout_contains(fw, r1, "1", "main listed")
+            testing.expect_stdout_contains(r1, "1", "main listed")
             r2, _, _ = sh(list_grep_readme)
-            aeocha.expect_stdout_contains(fw, r2, "1", "readme-only listed")
+            testing.expect_stdout_contains(r2, "1", "readme-only listed")
             r3, _, _ = sh(list_grep_feat)
-            aeocha.expect_stdout_contains(fw, r3, "1", "feat listed")
+            testing.expect_stdout_contains(r3, "1", "feat listed")
             r4, _, _ = sh(list_grep_readme_g)
-            aeocha.expect_stdout_contains(fw, r4, "1", "readme-only README glob")
+            testing.expect_stdout_contains(r4, "1", "readme-only README glob")
             r5, _, _ = sh(list_grep_src_glob)
-            aeocha.expect_stdout_contains(fw, r5, "1", "src/** glob")
+            testing.expect_stdout_contains(r5, "1", "src/** glob")
         }
 
-        aeocha.it("(I) /info exposes specs map") callback {
+        spec.it("(I) /info exposes specs map") callback {
             r1, _, _ = sh(info_specs)
-            aeocha.expect_stdout_contains(fw, r1, "1", "info has specs")
+            testing.expect_stdout_contains(r1, "1", "info has specs")
             r2, _, _ = sh(info_specs_ro)
-            aeocha.expect_stdout_contains(fw, r2, "1", "info has readme-only entry")
+            testing.expect_stdout_contains(r2, "1", "info has readme-only entry")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

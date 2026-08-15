@@ -7,7 +7,8 @@
 // ~3 s. Without the long-poll fast path, dirB would wait up to
 // 30 s on the next plain cycle — the test would fail.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -27,7 +28,7 @@ sh_(cmd: string) {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avnsync_bin = os_getenv("AVNSYNC_DRIVER_BIN")
     avn_bin     = os_getenv("AVN_BIN")
     port        = os_getenv("AVNSYNC_FP_PORT")
@@ -99,34 +100,34 @@ main() {
     cat_elapsed = "cat /tmp/avnsync_fp_elapsed.txt"
     cat_fpfile  = string.concat("cat ", string.concat(dirB, "/FPFILE"))
 
-    aeocha.describe(fw, "avnsync watch — long-poll fast path") {
+    spec.describe(fw, "avnsync watch — long-poll fast path") {
 
-        aeocha.it("init exits 0") callback {
-            aeocha.expect_exit(fw, init_st, 0, "init exit 0")
+        spec.it("init exits 0") callback {
+            testing.expect_exit(init_st, 0, "init exit 0")
         }
 
-        aeocha.it("watcher self-terminated after --max-cycles 2") callback {
-            aeocha.expect_exit(fw, run_st, 0, "watch run exit 0 (self-exit, no kill)")
+        spec.it("watcher self-terminated after --max-cycles 2") callback {
+            testing.expect_exit(run_st, 0, "watch run exit 0 (self-exit, no kill)")
             out, _, _ = sh_(cat_done)
-            aeocha.expect_stdout_contains(fw, out, "DONE",
+            testing.expect_stdout_contains(out, "DONE",
                 "DONE marker — watcher ran 2 cycles and exited on its own")
         }
 
-        aeocha.it("dirB has FPFILE — propagation worked") callback {
+        spec.it("dirB has FPFILE — propagation worked") callback {
             out, _, _ = sh_(cat_fpfile)
-            aeocha.expect_stdout_contains(fw, out, "fastpath probe",
+            testing.expect_stdout_contains(out, "fastpath probe",
                 "FPFILE arrived in dirB via the sync cycle")
         }
 
-        aeocha.it("propagation was fast — long-poll fired, not a 30 s poll") callback {
+        spec.it("propagation was fast — long-poll fired, not a 30 s poll") callback {
             // Elapsed < 10 s ⇒ the +0.5 s commit woke cycle 1's
             // long-poll. A broken fast path would block the full
             // --interval 30 and write SLOW.
             out, _, _ = sh_(cat_elapsed)
-            aeocha.expect_stdout_contains(fw, out, "FAST",
+            testing.expect_stdout_contains(out, "FAST",
                 "watcher finished in <10s — long-poll woke on the commit")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

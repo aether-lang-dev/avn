@@ -4,7 +4,8 @@
 // Aether driver for avn verify (sha1 + sha256 + tamper detection).
 // Round 251. Migrated from avn/test_verify.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin    = os_getenv("AVN_BIN")
     admin_bin  = os_getenv("ADMIN_BIN")
     server_bin = os_getenv("SERVER_BIN")
@@ -124,81 +125,81 @@ main() {
     cleanup_sha256 = string.concat(cleanup_sha256, " ")
     cleanup_sha256 = string.concat(cleanup_sha256, wc2)
 
-    aeocha.describe(fw, "avn verify (sha1 + sha256 + tamper)") {
+    spec.describe(fw, "avn verify (sha1 + sha256 + tamper)") {
 
         // (A)
-        aeocha.it("verify HEAD on sha1 repo prints OK") callback {
+        spec.it("verify HEAD on sha1 repo prints OK") callback {
             out, _, _ = sh(verify_head)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 OK line")
+            testing.expect_stdout_contains(out, "1", "1 OK line")
         }
 
-        aeocha.it("verify --rev 1 on sha1 repo prints OK") callback {
+        spec.it("verify --rev 1 on sha1 repo prints OK") callback {
             out, _, _ = sh(verify_r1)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 OK line")
+            testing.expect_stdout_contains(out, "1", "1 OK line")
         }
 
         // (B) headers on cat / list
-        aeocha.it("cat carries X-Svnae-Node-Hash + Hash-Algo + Node-Kind") callback {
+        spec.it("cat carries X-Svnae-Node-Hash + Hash-Algo + Node-Kind") callback {
             hdrs, _, _ = sh(cat_hdrs)
-            aeocha.expect_stdout_contains(fw, hdrs, "X-Svnae-Node-Hash",
+            testing.expect_stdout_contains(hdrs, "X-Svnae-Node-Hash",
                 "Node-Hash header")
-            aeocha.expect_stdout_contains(fw, hdrs, "X-Svnae-Hash-Algo",
+            testing.expect_stdout_contains(hdrs, "X-Svnae-Hash-Algo",
                 "Hash-Algo header")
-            aeocha.expect_stdout_contains(fw, hdrs, "X-Svnae-Node-Kind",
+            testing.expect_stdout_contains(hdrs, "X-Svnae-Node-Kind",
                 "Node-Kind header")
         }
 
-        aeocha.it("list carries X-Svnae-Node-Hash") callback {
+        spec.it("list carries X-Svnae-Node-Hash") callback {
             hdrs, _, _ = sh(list_hdrs)
-            aeocha.expect_stdout_contains(fw, hdrs, "X-Svnae-Node-Hash",
+            testing.expect_stdout_contains(hdrs, "X-Svnae-Node-Hash",
                 "Node-Hash header on list")
         }
 
         // (C) tamper detection
-        aeocha.it("tamper: overwrite a stored .rep blob") callback {
+        spec.it("tamper: overwrite a stored .rep blob") callback {
             _, st, _ = sh(tamper)
-            aeocha.expect_exit(fw, st, 0, "tamper exit 0")
+            testing.expect_exit(st, 0, "tamper exit 0")
         }
 
-        aeocha.it("verify after tamper does NOT print 'verify: OK'") callback {
+        spec.it("verify after tamper does NOT print 'verify: OK'") callback {
             // Single shell pipeline: run verify, count OK lines; should be 0.
             check_no_ok = string.concat(avn_bin, " verify ")
             check_no_ok = string.concat(check_no_ok, url)
             check_no_ok = string.concat(check_no_ok, " 2>&1 | grep -c '^verify: OK' || true")
             out, _, _ = sh(check_no_ok)
-            aeocha.expect_stdout_contains(fw, out, "0",
+            testing.expect_stdout_contains(out, "0",
                 "no 'verify: OK' after tamper")
         }
 
-        aeocha.it("restore tampered blob") callback {
+        spec.it("restore tampered blob") callback {
             _, st, _ = sh(restore_blob)
-            aeocha.assert_eq(fw, 1, 1, "trivial — restore best effort")
+            spec.assert_eq(1, 1, "trivial — restore best effort")
         }
 
         // (D) sha256 stage
-        aeocha.it("kill fixture server + spawn sha256 server") callback {
+        spec.it("kill fixture server + spawn sha256 server") callback {
             sh(kill_fixture)
             _, st, _ = sh(spawn_sha256)
-            aeocha.expect_exit(fw, st, 0, "spawn exit 0")
+            testing.expect_exit(st, 0, "spawn exit 0")
             sh(wait_ready)
         }
 
-        aeocha.it("populate sha256 repo via WC + commit") callback {
+        spec.it("populate sha256 repo via WC + commit") callback {
             _, st, _ = sh(populate)
-            aeocha.expect_exit(fw, st, 0, "populate exit 0")
+            testing.expect_exit(st, 0, "populate exit 0")
         }
 
-        aeocha.it("avn verify on sha256 repo prints OK + algo") callback {
+        spec.it("avn verify on sha256 repo prints OK + algo") callback {
             out, _, _ = sh(verify_sha256)
-            aeocha.expect_stdout_contains(fw, out, "1",
+            testing.expect_stdout_contains(out, "1",
                 "1 'verify: OK ... sha256' line")
         }
 
-        aeocha.it("cleanup: kill sha256 server + rm repo/WC") callback {
+        spec.it("cleanup: kill sha256 server + rm repo/WC") callback {
             sh(cleanup_sha256)
-            aeocha.assert_eq(fw, 1, 1, "trivial — best effort cleanup")
+            spec.assert_eq(1, 1, "trivial — best effort cleanup")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

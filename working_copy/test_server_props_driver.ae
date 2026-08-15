@@ -4,7 +4,8 @@
 // Aether driver for server-side prop round-trips via two WCs.
 // Round 240. Migrated from working_copy/test_server_props.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_SERVER_PROPS_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -89,57 +90,57 @@ main() {
     get_owner_wc2  = string.concat(cd_wc2, " propget owner README")
     get_label_after = string.concat(cd_wc2, " propget build:label src 2>/dev/null")
 
-    aeocha.describe(fw, "server-side props round-trip via two WCs") {
+    spec.describe(fw, "server-side props round-trip via two WCs") {
 
-        aeocha.it("prep round 1: checkout+propset+commit+checkout exit 0") callback {
-            aeocha.expect_exit(fw, prep1_st_, 0, "prep1 exit 0")
+        spec.it("prep round 1: checkout+propset+commit+checkout exit 0") callback {
+            testing.expect_exit(prep1_st_, 0, "prep1 exit 0")
         }
 
-        aeocha.it("file prop round-trip (svn:mime-type)") callback {
+        spec.it("file prop round-trip (svn:mime-type)") callback {
             out, status, _ = sh(get_mime_wc2)
-            aeocha.expect_exit(fw, status, 0, "propget exit 0")
-            aeocha.expect_stdout_contains(fw, out, "text/plain",
+            testing.expect_exit(status, 0, "propget exit 0")
+            testing.expect_stdout_contains(out, "text/plain",
                 "WC2 sees text/plain")
         }
 
-        aeocha.it("dir prop round-trip (build:label)") callback {
+        spec.it("dir prop round-trip (build:label)") callback {
             out, status, _ = sh(get_label_wc2)
-            aeocha.expect_exit(fw, status, 0, "propget dir exit 0")
-            aeocha.expect_stdout_contains(fw, out, "prod",
+            testing.expect_exit(status, 0, "propget dir exit 0")
+            testing.expect_stdout_contains(out, "prod",
                 "WC2 sees build:label = prod")
         }
 
-        aeocha.it("empty-value prop survives the round-trip") callback {
+        spec.it("empty-value prop survives the round-trip") callback {
             // propget on empty-valued prop returns exit 1 in this CLI;
             // bash test captured stdout only (`$(avn propget ...)`) and
             // didn't check exit code. Match that semantics.
             out, _, _ = sh(get_empty_wc2)
-            aeocha.assert_str_eq(fw, out, "", "kv:empty stdout is empty")
+            spec.assert_str_eq(out, "", "kv:empty stdout is empty")
         }
 
-        aeocha.it("prep round 2: edit+propdel+commit+update exit 0") callback {
+        spec.it("prep round 2: edit+propdel+commit+update exit 0") callback {
             _, status, _ = sh(prep2)
-            aeocha.expect_exit(fw, status, 0, "prep2 exit 0")
+            testing.expect_exit(status, 0, "prep2 exit 0")
         }
 
-        aeocha.it("prop change observed in WC2") callback {
+        spec.it("prop change observed in WC2") callback {
             out, _, _ = sh(get_mime_wc2)
-            aeocha.expect_stdout_contains(fw, out, "application/octet-stream",
+            testing.expect_stdout_contains(out, "application/octet-stream",
                 "WC2 sees application/octet-stream")
         }
 
-        aeocha.it("new prop observed in WC2") callback {
+        spec.it("new prop observed in WC2") callback {
             out, _, _ = sh(get_owner_wc2)
-            aeocha.expect_stdout_contains(fw, out, "alice",
+            testing.expect_stdout_contains(out, "alice",
                 "WC2 sees owner = alice")
         }
 
-        aeocha.it("propdel propagated — propget on deleted prop fails") callback {
+        spec.it("propdel propagated — propget on deleted prop fails") callback {
             _, status, _ = sh(get_label_after)
-            aeocha.assert_not_eq(fw, status, 0,
+            spec.assert_not_eq(status, 0,
                 "propget on deleted prop should fail")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

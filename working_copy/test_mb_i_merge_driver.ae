@@ -6,7 +6,8 @@
 // same base_rev; the second commit hits the new merge path and lands
 // cleanly (today's pre-MB-I behaviour would 409 OUT_OF_DATE).
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -26,7 +27,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_MB_I_MERGE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -91,37 +92,37 @@ main() {
     cat_readme = string.concat(cat_readme, url)
     cat_readme = string.concat(cat_readme, " README")
 
-    aeocha.describe(fw, "MB-I phase i.2 — server-side 3-way auto-merge (clean)") {
+    spec.describe(fw, "MB-I phase i.2 — server-side 3-way auto-merge (clean)") {
 
-        aeocha.it("round 1 prep — 2x checkout + WC1 multi-line + WC2 update exit 0") callback {
-            aeocha.expect_exit(fw, prep1_st, 0, "round 1 prep exit 0")
+        spec.it("round 1 prep — 2x checkout + WC1 multi-line + WC2 update exit 0") callback {
+            testing.expect_exit(prep1_st, 0, "round 1 prep exit 0")
         }
 
-        aeocha.it("WC1 line-1 + WC2 line-3 — both commits succeed (auto-merge)") callback {
-            aeocha.expect_exit(fw, diverge_st, 0, "diverge exit 0; pre-MB-I would 409")
+        spec.it("WC1 line-1 + WC2 line-3 — both commits succeed (auto-merge)") callback {
+            testing.expect_exit(diverge_st, 0, "diverge exit 0; pre-MB-I would 409")
         }
 
-        aeocha.it("WC2's commit announces a fresh revision number") callback {
-            aeocha.expect_stdout_contains(fw, diverge_out,
+        spec.it("WC2's commit announces a fresh revision number") callback {
+            testing.expect_stdout_contains(diverge_out,
                 "Committed revision",
                 "merged commit landed as a fresh rev")
         }
 
-        aeocha.it("server HEAD README has WC1's edit (FIRST)") callback {
+        spec.it("server HEAD README has WC1's edit (FIRST)") callback {
             out, _, _ = sh(cat_readme)
-            aeocha.expect_stdout_contains(fw, out, "FIRST",
+            testing.expect_stdout_contains(out, "FIRST",
                 "WC1's line 1 edit present in merged HEAD")
         }
 
-        aeocha.it("server HEAD README has the shared middle line (line2)") callback {
+        spec.it("server HEAD README has the shared middle line (line2)") callback {
             out, _, _ = sh(cat_readme)
-            aeocha.expect_stdout_contains(fw, out, "line2",
+            testing.expect_stdout_contains(out, "line2",
                 "common middle line preserved")
         }
 
-        aeocha.it("server HEAD README has WC2's edit (THIRD)") callback {
+        spec.it("server HEAD README has WC2's edit (THIRD)") callback {
             out, _, _ = sh(cat_readme)
-            aeocha.expect_stdout_contains(fw, out, "THIRD",
+            testing.expect_stdout_contains(out, "THIRD",
                 "WC2's line 3 edit present in merged HEAD")
         }
 
@@ -129,23 +130,23 @@ main() {
         // merge (FIRST + line2 + THIRD), not WC2's pre-merge body
         // (line1 + line2 + THIRD). The wc_commit write-back path
         // overwrites the local file with the server's merged bytes.
-        aeocha.it("WC2's local README carries WC1's FIRST edit after auto-merge") callback {
+        spec.it("WC2's local README carries WC1's FIRST edit after auto-merge") callback {
             cat_wc2 = string.concat("cat ", wc2)
             cat_wc2 = string.concat(cat_wc2, "/README")
             out, _, _ = sh(cat_wc2)
-            aeocha.expect_stdout_contains(fw, out, "FIRST",
+            testing.expect_stdout_contains(out, "FIRST",
                 "local README has FIRST after server merge write-back")
         }
 
-        aeocha.it("WC2's local README still carries its own THIRD edit") callback {
+        spec.it("WC2's local README still carries its own THIRD edit") callback {
             cat_wc2 = string.concat("cat ", wc2)
             cat_wc2 = string.concat(cat_wc2, "/README")
             out, _, _ = sh(cat_wc2)
-            aeocha.expect_stdout_contains(fw, out, "THIRD",
+            testing.expect_stdout_contains(out, "THIRD",
                 "local README preserves WC2's line 3 edit")
         }
 
-        aeocha.it("WC2's local README no longer contains the pre-merge line1") callback {
+        spec.it("WC2's local README no longer contains the pre-merge line1") callback {
             // The merged content has "FIRST" replacing "line1". If the
             // write-back works, "line1" should be gone from WC2's
             // local file. (Use awk so we match a whole line; just
@@ -155,7 +156,7 @@ main() {
             grep_wc2 = string.concat("grep -c '^line1$' ", wc2)
             grep_wc2 = string.concat(grep_wc2, "/README || true")
             out, _, _ = sh(grep_wc2)
-            aeocha.expect_stdout_contains(fw, out, "0",
+            testing.expect_stdout_contains(out, "0",
                 "no `line1` line — write-back replaced it with FIRST")
         }
     }
@@ -211,31 +212,31 @@ main() {
     cfl_diverge_st = 0
     cfl_diverge_out, cfl_diverge_st, _ = sh(cfl_diverge)
 
-    aeocha.describe(fw, "MB-I phase i.5 — avn CLI conflict-marker path") {
+    spec.describe(fw, "MB-I phase i.5 — avn CLI conflict-marker path") {
 
-        aeocha.it("CFL prep — 2x checkout + wc3 seeds CFL + wc4 update exit 0") callback {
-            aeocha.expect_exit(fw, cfl_prep_st, 0, "CFL prep exit 0")
+        spec.it("CFL prep — 2x checkout + wc3 seeds CFL + wc4 update exit 0") callback {
+            testing.expect_exit(cfl_prep_st, 0, "CFL prep exit 0")
         }
 
-        aeocha.it("wc4's overlapping-line commit exits non-zero") callback {
-            aeocha.expect_exit(fw, cfl_diverge_st, 1,
+        spec.it("wc4's overlapping-line commit exits non-zero") callback {
+            testing.expect_exit(cfl_diverge_st, 1,
                 "exit 1 for conflict path (avn returns 1 on -5)")
         }
 
-        aeocha.it("wc4's commit stdout names 'conflict'") callback {
-            aeocha.expect_stdout_contains(fw, cfl_diverge_out,
+        spec.it("wc4's commit stdout names 'conflict'") callback {
+            testing.expect_stdout_contains(cfl_diverge_out,
                 "conflict",
                 "conflict surfacing in commit output")
         }
 
-        aeocha.it("wc4's local CFL carries diff3 conflict markers") callback {
+        spec.it("wc4's local CFL carries diff3 conflict markers") callback {
             cat_wc4 = string.concat("cat ", wc4)
             cat_wc4 = string.concat(cat_wc4, "/CFL")
             out, _, _ = sh(cat_wc4)
-            aeocha.expect_stdout_contains(fw, out, "<<<<<<<",
+            testing.expect_stdout_contains(out, "<<<<<<<",
                 "conflict marker `<<<<<<<` in local file")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

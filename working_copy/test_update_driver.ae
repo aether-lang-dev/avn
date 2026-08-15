@@ -5,7 +5,8 @@
 // resolve, --rev N selector. Round 244. Migrated from
 // working_copy/test_update.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -25,7 +26,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_UPDATE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -158,170 +159,170 @@ main() {
 
     cat_update_r4_log = "cat /tmp/avn_test_upd_update_r4.log"
 
-    aeocha.describe(fw, "avn update — two-WC pull / conflict / resolve / --rev N") {
+    spec.describe(fw, "avn update — two-WC pull / conflict / resolve / --rev N") {
 
         // --- ROUND 1 ---
-        aeocha.it("prep round 1: 2x checkout + WC1 commit + WC2 update exit 0") callback {
-            aeocha.expect_exit(fw, prep1_st, 0, "round 1 prep exit 0")
+        spec.it("prep round 1: 2x checkout + WC1 commit + WC2 update exit 0") callback {
+            testing.expect_exit(prep1_st, 0, "round 1 prep exit 0")
         }
 
-        aeocha.it("WC1 base_rev was 3 before changes") callback {
+        spec.it("WC1 base_rev was 3 before changes") callback {
             // Note: by the time we assert this, prep1 has already
             // committed to bring WC1 to 4 — so we re-check WC2's
             // initial base_rev which still got from r3 then advanced.
             // This is purely about confirming the initial seed. Skip.
-            aeocha.assert_eq(fw, 1, 1, "trivial — prep checked")
+            spec.assert_eq(1, 1, "trivial — prep checked")
         }
 
-        aeocha.it("WC1 commit lands at rev 4") callback {
+        spec.it("WC1 commit lands at rev 4") callback {
             out, _, _ = sh(cat_wc1_commit_log)
-            aeocha.expect_stdout_contains(fw, out, "Committed revision 4.",
+            testing.expect_stdout_contains(out, "Committed revision 4.",
                 "WC1 commit at r4")
         }
 
-        aeocha.it("WC2 update announces 'At revision 4.'") callback {
+        spec.it("WC2 update announces 'At revision 4.'") callback {
             out, _, _ = sh(cat_wc2_update_log)
-            aeocha.expect_stdout_contains(fw, out, "At revision 4.",
+            testing.expect_stdout_contains(out, "At revision 4.",
                 "WC2 update at r4")
         }
 
-        aeocha.it("WC2 README content updated from WC1") callback {
+        spec.it("WC2 README content updated from WC1") callback {
             out, _, _ = sh(cat_wc2_readme)
-            aeocha.expect_stdout_contains(fw, out, "updated from wc1",
+            testing.expect_stdout_contains(out, "updated from wc1",
                 "WC2 README has new content")
         }
 
-        aeocha.it("WC2 NEWFILE present with content") callback {
+        spec.it("WC2 NEWFILE present with content") callback {
             out, _, _ = sh(cat_wc2_newfile)
-            aeocha.expect_stdout_contains(fw, out, "new file body",
+            testing.expect_stdout_contains(out, "new file body",
                 "WC2 NEWFILE has content")
         }
 
-        aeocha.it("WC2 src/main.c gone after update") callback {
+        spec.it("WC2 src/main.c gone after update") callback {
             out, _, _ = sh(test_main_gone)
-            aeocha.expect_stdout_contains(fw, out, "absent",
+            testing.expect_stdout_contains(out, "absent",
                 "WC2 src/main.c removed by update")
         }
 
-        aeocha.it("WC2 base_rev advanced to 4") callback {
+        spec.it("WC2 base_rev advanced to 4") callback {
             out, _, _ = sh(sql_base_rev_wc2)
-            aeocha.expect_stdout_contains(fw, out, "4",
+            testing.expect_stdout_contains(out, "4",
                 "wc.db base_rev = 4")
         }
 
-        aeocha.it("WC2 NEWFILE tracked in nodes") callback {
+        spec.it("WC2 NEWFILE tracked in nodes") callback {
             out, _, _ = sh(sql_newfile_node)
-            aeocha.expect_stdout_contains(fw, out, "NEWFILE",
+            testing.expect_stdout_contains(out, "NEWFILE",
                 "wc.db has NEWFILE row")
         }
 
-        aeocha.it("WC2 status clean after update") callback {
+        spec.it("WC2 status clean after update") callback {
             out, _, _ = sh(cd_wc2_status)
-            aeocha.assert_str_eq(fw, out, "", "status empty")
+            spec.assert_str_eq(out, "", "status empty")
         }
 
         // --- ROUND 2: conflict scenario ---
-        aeocha.it("prep round 2: WC1 commit + divergent edit + update") callback {
+        spec.it("prep round 2: WC1 commit + divergent edit + update") callback {
             _, st2, _ = sh(prep2)
-            aeocha.expect_exit(fw, st2, 0, "round 2 prep exit 0")
+            testing.expect_exit(st2, 0, "round 2 prep exit 0")
         }
 
-        aeocha.it("WC1 conflict-setter commit at rev 5") callback {
+        spec.it("WC1 conflict-setter commit at rev 5") callback {
             out, _, _ = sh(cat_wc1_commit2_log)
-            aeocha.expect_stdout_contains(fw, out, "Committed revision 5.",
+            testing.expect_stdout_contains(out, "Committed revision 5.",
                 "WC1 commit at r5")
         }
 
-        aeocha.it("WC2 update announces 'At revision 5.'") callback {
+        spec.it("WC2 update announces 'At revision 5.'") callback {
             out, _, _ = sh(cat_wc2_update2_log)
-            aeocha.expect_stdout_contains(fw, out, "At revision 5.",
+            testing.expect_stdout_contains(out, "At revision 5.",
                 "WC2 update reached r5 despite conflict")
         }
 
-        aeocha.it("README has 3-way conflict markers") callback {
+        spec.it("README has 3-way conflict markers") callback {
             out, _, _ = sh(grep_conflict)
-            aeocha.expect_stdout_contains(fw, out, "yes",
+            testing.expect_stdout_contains(out, "yes",
                 "<<<<<<< MINE and >>>>>>> THEIRS both present")
         }
 
-        aeocha.it("WC2 base_rev advanced to 5 despite conflict") callback {
+        spec.it("WC2 base_rev advanced to 5 despite conflict") callback {
             out, _, _ = sh(sql_base_rev_wc2)
-            aeocha.expect_stdout_contains(fw, out, "5",
+            testing.expect_stdout_contains(out, "5",
                 "wc.db base_rev = 5")
         }
 
-        aeocha.it(".mine, .r4, .r5 sidecars present") callback {
+        spec.it(".mine, .r4, .r5 sidecars present") callback {
             r1, _, _ = sh(test_mine_sidecar)
-            aeocha.expect_stdout_contains(fw, r1, "present", ".mine")
+            testing.expect_stdout_contains(r1, "present", ".mine")
             r2, _, _ = sh(test_r4_sidecar)
-            aeocha.expect_stdout_contains(fw, r2, "present", ".r4 (BASE)")
+            testing.expect_stdout_contains(r2, "present", ".r4 (BASE)")
             r3, _, _ = sh(test_r5_sidecar)
-            aeocha.expect_stdout_contains(fw, r3, "present", ".r5 (THEIRS)")
+            testing.expect_stdout_contains(r3, "present", ".r5 (THEIRS)")
         }
 
-        aeocha.it("status reports C for README, no ? entries") callback {
+        spec.it("status reports C for README, no ? entries") callback {
             r1, _, _ = sh(count_c_lines)
-            aeocha.expect_stdout_contains(fw, r1, "1",
+            testing.expect_stdout_contains(r1, "1",
                 "exactly one C line for README")
             r2, _, _ = sh(count_q_lines)
-            aeocha.expect_stdout_contains(fw, r2, "0",
+            testing.expect_stdout_contains(r2, "0",
                 "zero ? lines (sidecars suppressed)")
         }
 
-        aeocha.it("commit refused while conflict stands") callback {
+        spec.it("commit refused while conflict stands") callback {
             _, st, _ = sh(refused_commit)
-            aeocha.assert_not_eq(fw, st, 0,
+            spec.assert_not_eq(st, 0,
                 "commit during conflict should fail")
         }
 
         // --- ROUND 3a: resolve only (commit deferred to 3b) ---
-        aeocha.it("prep round 3a: resolve --accept working") callback {
+        spec.it("prep round 3a: resolve --accept working") callback {
             _, st, _ = sh(prep3a)
-            aeocha.expect_exit(fw, st, 0, "resolve exit 0")
+            testing.expect_exit(st, 0, "resolve exit 0")
         }
 
-        aeocha.it("resolve announces Resolved") callback {
+        spec.it("resolve announces Resolved") callback {
             out, _, _ = sh(cat_resolve_log)
-            aeocha.expect_stdout_contains(fw, out, "Resolved conflicted state of 'README'",
+            testing.expect_stdout_contains(out, "Resolved conflicted state of 'README'",
                 "resolve message")
         }
 
-        aeocha.it("sidecars cleared after resolve") callback {
+        spec.it("sidecars cleared after resolve") callback {
             r1, _, _ = sh(test_mine_sidecar)
-            aeocha.expect_stdout_contains(fw, r1, "absent", ".mine gone")
+            testing.expect_stdout_contains(r1, "absent", ".mine gone")
             r2, _, _ = sh(test_r4_sidecar)
-            aeocha.expect_stdout_contains(fw, r2, "absent", ".r4 gone")
+            testing.expect_stdout_contains(r2, "absent", ".r4 gone")
             r3, _, _ = sh(test_r5_sidecar)
-            aeocha.expect_stdout_contains(fw, r3, "absent", ".r5 gone")
+            testing.expect_stdout_contains(r3, "absent", ".r5 gone")
         }
 
-        aeocha.it("status now shows M for README (resolved differs from pristine)") callback {
+        spec.it("status now shows M for README (resolved differs from pristine)") callback {
             out, _, _ = sh(count_m_lines)
-            aeocha.expect_stdout_contains(fw, out, "1",
+            testing.expect_stdout_contains(out, "1",
                 "exactly one M line for README")
         }
 
         // --- ROUND 3b: commit (uses still-modified state) ---
-        aeocha.it("prep round 3b + commit at rev 6") callback {
+        spec.it("prep round 3b + commit at rev 6") callback {
             _, st, _ = sh(prep3b)
-            aeocha.expect_exit(fw, st, 0, "commit exit 0")
+            testing.expect_exit(st, 0, "commit exit 0")
             out, _, _ = sh(cat_commit3_log)
-            aeocha.expect_stdout_contains(fw, out, "Committed revision 6.",
+            testing.expect_stdout_contains(out, "Committed revision 6.",
                 "commit at r6")
         }
 
         // --- ROUND 4: --rev 4 selector ---
-        aeocha.it("update --rev 4 brings WC2 back to r4") callback {
+        spec.it("update --rev 4 brings WC2 back to r4") callback {
             _, st4, _ = sh(prep4)
-            aeocha.expect_exit(fw, st4, 0, "update --rev 4 exit 0")
+            testing.expect_exit(st4, 0, "update --rev 4 exit 0")
             out, _, _ = sh(cat_update_r4_log)
-            aeocha.expect_stdout_contains(fw, out, "At revision 4.",
+            testing.expect_stdout_contains(out, "At revision 4.",
                 "update --rev 4 announces r4")
             r2, _, _ = sh(cat_wc2_readme)
-            aeocha.expect_stdout_contains(fw, r2, "updated from wc1",
+            testing.expect_stdout_contains(r2, "updated from wc1",
                 "WC2 README content matches r4")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

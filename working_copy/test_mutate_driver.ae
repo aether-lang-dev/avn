@@ -4,7 +4,8 @@
 // Aether driver for avn add/rm test. Round 238.
 // Migrated from working_copy/test_mutate.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_MUTATE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -86,70 +87,70 @@ main() {
     chk_draft = string.concat("test -f ", wc)
     chk_draft = string.concat(chk_draft, "/DRAFT && echo present || echo absent")
 
-    aeocha.describe(fw, "avn add / rm") {
+    spec.describe(fw, "avn add / rm") {
 
-        aeocha.it("prep: checkout + create NOTES on disk") callback {
-            aeocha.expect_exit(fw, prep_st, 0, "prep exit 0")
+        spec.it("prep: checkout + create NOTES on disk") callback {
+            testing.expect_exit(prep_st, 0, "prep exit 0")
         }
 
-        aeocha.it("'?' for NOTES before add") callback {
+        spec.it("'?' for NOTES before add") callback {
             out, _, _ = sh(cd_status)
-            aeocha.expect_stdout_contains(fw, out, "?",
+            testing.expect_stdout_contains(out, "?",
                 "? flag present")
-            aeocha.expect_stdout_contains(fw, out, "NOTES", "NOTES line")
+            testing.expect_stdout_contains(out, "NOTES", "NOTES line")
         }
 
-        aeocha.it("avn add NOTES prints 'A' line") callback {
+        spec.it("avn add NOTES prints 'A' line") callback {
             out, status, _ = sh(add_notes)
-            aeocha.expect_exit(fw, status, 0, "add exit 0")
-            aeocha.expect_stdout_contains(fw, out, "A", "A flag present")
-            aeocha.expect_stdout_contains(fw, out, "NOTES", "NOTES file")
+            testing.expect_exit(status, 0, "add exit 0")
+            testing.expect_stdout_contains(out, "A", "A flag present")
+            testing.expect_stdout_contains(out, "NOTES", "NOTES file")
         }
 
-        aeocha.it("status shows A NOTES after add") callback {
+        spec.it("status shows A NOTES after add") callback {
             out, _, _ = sh(cd_status)
-            aeocha.expect_stdout_contains(fw, out, "A", "A flag")
-            aeocha.expect_stdout_contains(fw, out, "NOTES", "NOTES")
+            testing.expect_stdout_contains(out, "A", "A flag")
+            testing.expect_stdout_contains(out, "NOTES", "NOTES")
         }
 
-        aeocha.it("avn rm README prints 'D' line") callback {
+        spec.it("avn rm README prints 'D' line") callback {
             out, status, _ = sh(rm_readme)
-            aeocha.expect_exit(fw, status, 0, "rm exit 0")
-            aeocha.expect_stdout_contains(fw, out, "D", "D flag")
-            aeocha.expect_stdout_contains(fw, out, "README", "README")
+            testing.expect_exit(status, 0, "rm exit 0")
+            testing.expect_stdout_contains(out, "D", "D flag")
+            testing.expect_stdout_contains(out, "README", "README")
         }
 
-        aeocha.it("README gone from disk after avn rm") callback {
+        spec.it("README gone from disk after avn rm") callback {
             out, _, _ = sh(chk_readme)
-            aeocha.expect_stdout_contains(fw, out, "absent",
+            testing.expect_stdout_contains(out, "absent",
                 "README absent")
         }
 
-        aeocha.it("status shows D README") callback {
+        spec.it("status shows D README") callback {
             out, _, _ = sh(cd_status_plain)
-            aeocha.expect_stdout_contains(fw, out, "D", "D flag")
-            aeocha.expect_stdout_contains(fw, out, "README", "README line")
+            testing.expect_stdout_contains(out, "D", "D flag")
+            testing.expect_stdout_contains(out, "README", "README line")
         }
 
-        aeocha.it("avn add of nonexistent path fails nonzero") callback {
+        spec.it("avn add of nonexistent path fails nonzero") callback {
             _, status, _ = sh(add_bogus)
-            aeocha.assert_not_eq(fw, status, 0,
+            spec.assert_not_eq(status, 0,
                 "add of nonexistent should fail")
         }
 
-        aeocha.it("rm of just-added file: file kept on disk, row dropped") callback {
+        spec.it("rm of just-added file: file kept on disk, row dropped") callback {
             _, st, _ = sh(draft_dance)
-            aeocha.expect_exit(fw, st, 0, "draft add+rm exit 0")
+            testing.expect_exit(st, 0, "draft add+rm exit 0")
             out, _, _ = sh(chk_draft)
-            aeocha.expect_stdout_contains(fw, out, "present",
+            testing.expect_stdout_contains(out, "present",
                 "DRAFT kept on disk")
             status_out, _, _ = sh(cd_status_plain)
-            aeocha.expect_stdout_contains(fw, status_out, "?",
+            testing.expect_stdout_contains(status_out, "?",
                 "DRAFT back to ?")
-            aeocha.expect_stdout_contains(fw, status_out, "DRAFT",
+            testing.expect_stdout_contains(status_out, "DRAFT",
                 "DRAFT in status")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

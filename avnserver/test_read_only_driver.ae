@@ -4,7 +4,8 @@
 // avnserver instance with `--read-only`; the test confirms reads
 // pass and writes return 405 with the documented response shape.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     port = os_getenv("TEST_RO_PORT")
     base = string.concat("http://127.0.0.1:", string.concat(port, "/repos/demo"))
 
@@ -61,50 +62,50 @@ main() {
     allow_header_cmd = string.concat(allow_header_cmd, base)
     allow_header_cmd = string.concat(allow_header_cmd, "/commit | grep -i '^allow:'")
 
-    aeocha.describe(fw, "avnserver --read-only: writes reject, reads pass") {
+    spec.describe(fw, "avnserver --read-only: writes reject, reads pass") {
 
-        aeocha.it("GET /info returns 200 (read passes)") callback {
+        spec.it("GET /info returns 200 (read passes)") callback {
             out, _, _ = sh(get_info_cmd)
-            aeocha.expect_stdout_contains(fw, out, "200",
+            testing.expect_stdout_contains(out, "200",
                 "GET /info exits 200")
         }
 
-        aeocha.it("GET /rev/3/cat/README returns 200 (read passes)") callback {
+        spec.it("GET /rev/3/cat/README returns 200 (read passes)") callback {
             out, _, _ = sh(get_cat_cmd)
-            aeocha.expect_stdout_contains(fw, out, "200",
+            testing.expect_stdout_contains(out, "200",
                 "GET /rev/3/cat/README exits 200")
         }
 
-        aeocha.it("POST /commit returns 405 (write rejected)") callback {
+        spec.it("POST /commit returns 405 (write rejected)") callback {
             out, _, _ = sh(post_commit_cmd)
-            aeocha.expect_stdout_contains(fw, out, "405",
+            testing.expect_stdout_contains(out, "405",
                 "POST /commit exits 405")
         }
 
-        aeocha.it("POST /commit response body names 'read-only'") callback {
+        spec.it("POST /commit response body names 'read-only'") callback {
             out, _, _ = sh(cat_commit_body)
-            aeocha.expect_stdout_contains(fw, out, "read-only",
+            testing.expect_stdout_contains(out, "read-only",
                 "405 body mentions read-only mode")
         }
 
-        aeocha.it("PUT /path/test.txt returns 405 (write rejected)") callback {
+        spec.it("PUT /path/test.txt returns 405 (write rejected)") callback {
             out, _, _ = sh(put_path_cmd)
-            aeocha.expect_stdout_contains(fw, out, "405",
+            testing.expect_stdout_contains(out, "405",
                 "PUT /path/... exits 405")
         }
 
-        aeocha.it("DELETE /path/README returns 405 (write rejected)") callback {
+        spec.it("DELETE /path/README returns 405 (write rejected)") callback {
             out, _, _ = sh(del_path_cmd)
-            aeocha.expect_stdout_contains(fw, out, "405",
+            testing.expect_stdout_contains(out, "405",
                 "DELETE /path/... exits 405")
         }
 
-        aeocha.it("405 response carries Allow: GET, HEAD") callback {
+        spec.it("405 response carries Allow: GET, HEAD") callback {
             out, _, _ = sh(allow_header_cmd)
-            aeocha.expect_stdout_contains(fw, out, "GET",
+            testing.expect_stdout_contains(out, "GET",
                 "Allow header advertises GET")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

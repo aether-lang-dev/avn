@@ -4,7 +4,8 @@
 // Aether driver for server-side copy = branching.
 // Round 243. Migrated from working_copy/test_branch.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_BRANCH_PORT")
     repo    = os_getenv("TEST_BRANCH_PATH")
@@ -90,72 +91,72 @@ main() {
     edit_branch = string.concat(edit_branch, avn_bin)
     edit_branch = string.concat(edit_branch, " commit --author alice --log 'branch edit'")
 
-    aeocha.describe(fw, "server-side copy = branching") {
+    spec.describe(fw, "server-side copy = branching") {
 
-        aeocha.it("branch commit returns rev 4") callback {
-            aeocha.expect_exit(fw, branch_st_, 0, "branch pipeline exit 0")
+        spec.it("branch commit returns rev 4") callback {
+            testing.expect_exit(branch_st_, 0, "branch pipeline exit 0")
             out, _, _ = sh(cat_branch_log)
-            aeocha.expect_stdout_contains(fw, out, "Committed revision 4.",
+            testing.expect_stdout_contains(out, "Committed revision 4.",
                 "branch lands at rev 4")
         }
 
-        aeocha.it("only 2 new .rep files (root-dir + revision)") callback {
+        spec.it("only 2 new .rep files (root-dir + revision)") callback {
             out, _, _ = sh(cat_branch_log)
-            aeocha.expect_stdout_contains(fw, out, "DELTA=2",
+            testing.expect_stdout_contains(out, "DELTA=2",
                 "rep-count delta is 2")
         }
 
-        aeocha.it("ls shows src-branch/") callback {
+        spec.it("ls shows src-branch/") callback {
             out, status, _ = sh(ls_root)
-            aeocha.expect_exit(fw, status, 0, "ls exit 0")
-            aeocha.expect_stdout_contains(fw, out, "src-branch/",
+            testing.expect_exit(status, 0, "ls exit 0")
+            testing.expect_stdout_contains(out, "src-branch/",
                 "src-branch/ in ls")
         }
 
-        aeocha.it("branch main.c matches trunk at r4") callback {
+        spec.it("branch main.c matches trunk at r4") callback {
             a, _, _ = sh(cat_trunk_main)
             b, _, _ = sh(cat_branch_main)
-            aeocha.assert_str_eq(fw, a, b,
+            spec.assert_str_eq(a, b,
                 "trunk and branch main.c content equal")
         }
 
-        aeocha.it("r3 has no src-branch (curl 404)") callback {
+        spec.it("r3 has no src-branch (curl 404)") callback {
             out, _, _ = sh(r3_branch_curl)
-            aeocha.expect_stdout_contains(fw, out, "404",
+            testing.expect_stdout_contains(out, "404",
                 "src-branch absent at r3")
         }
 
-        aeocha.it("checkout + trunk edit lands at rev 5") callback {
+        spec.it("checkout + trunk edit lands at rev 5") callback {
             _, st1, _ = sh(co_wc)
-            aeocha.expect_exit(fw, st1, 0, "checkout exit 0")
+            testing.expect_exit(st1, 0, "checkout exit 0")
             out, status, _ = sh(edit_trunk)
-            aeocha.expect_exit(fw, status, 0, "trunk commit exit 0")
-            aeocha.expect_stdout_contains(fw, out, "Committed revision 5.",
+            testing.expect_exit(status, 0, "trunk commit exit 0")
+            testing.expect_stdout_contains(out, "Committed revision 5.",
                 "trunk commit at r5")
         }
 
-        aeocha.it("branch main.c unaffected by trunk edit") callback {
+        spec.it("branch main.c unaffected by trunk edit") callback {
             b, _, _ = sh(cat_branch_main)
-            aeocha.expect_stdout_contains(fw, b, "int main() { return 42; }",
+            testing.expect_stdout_contains(b, "int main() { return 42; }",
                 "branch still has pristine main.c")
         }
 
-        aeocha.it("branch edit lands at rev 6") callback {
+        spec.it("branch edit lands at rev 6") callback {
             out, status, _ = sh(edit_branch)
-            aeocha.expect_exit(fw, status, 0, "branch commit exit 0")
-            aeocha.expect_stdout_contains(fw, out, "Committed revision 6.",
+            testing.expect_exit(status, 0, "branch commit exit 0")
+            testing.expect_stdout_contains(out, "Committed revision 6.",
                 "branch commit at r6")
         }
 
-        aeocha.it("trunk and branch evolved independently") callback {
+        spec.it("trunk and branch evolved independently") callback {
             a, _, _ = sh(cat_trunk_main)
             b, _, _ = sh(cat_branch_main)
-            aeocha.expect_stdout_contains(fw, a, "trunk change",
+            testing.expect_stdout_contains(a, "trunk change",
                 "trunk has trunk-change content")
-            aeocha.expect_stdout_contains(fw, b, "branch change",
+            testing.expect_stdout_contains(b, "branch change",
                 "branch has branch-change content")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

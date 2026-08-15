@@ -11,7 +11,9 @@
 //
 // Reads $AVN_BIN, $TEST_ACL_PORT.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
+import std.http.client.httptest
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -30,7 +32,7 @@ argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
 http_get_with_user(url: string, user_header: string) -> {
     req = client.request("GET", url)
     client.set_header(req, "X-Svnae-User", user_header)
-    client.set_timeout(req, 5)
+    client.set_timeout(req, 5s)
     resp, err = client.send_request(req)
     client.request_free(req)
     return resp, err
@@ -39,7 +41,7 @@ http_get_with_user(url: string, user_header: string) -> {
 http_get_with_super(url: string, token: string) -> {
     req = client.request("GET", url)
     client.set_header(req, "X-Svnae-Superuser", token)
-    client.set_timeout(req, 5)
+    client.set_timeout(req, 5s)
     resp, err = client.send_request(req)
     client.request_free(req)
     return resp, err
@@ -58,7 +60,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_ACL_PORT")
     token   = "test-super-token-42"
@@ -103,71 +105,71 @@ main() {
     url_r4_cat_main = string.concat(base, "/rev/4/cat/src/main.c")
     url_r4_list = string.concat(base, "/rev/4/list")
 
-    aeocha.describe(fw, "ACL: read enforcement + super-user bypass") {
+    spec.describe(fw, "ACL: read enforcement + super-user bypass") {
 
-        aeocha.it("(B) baseline: alice sees src contents (no ACL yet)") callback {
+        spec.it("(B) baseline: alice sees src contents (no ACL yet)") callback {
             out, status, err = sh(cmd_alice_ls_src)
-            aeocha.expect_no_spawn_error(fw, err, "spawn ok")
-            aeocha.expect_exit(fw, status, 0, "alice ls src exit 0")
-            aeocha.expect_stdout_contains(fw, out, "main.c",
+            testing.expect_no_spawn_error(err, "spawn ok")
+            testing.expect_exit(status, 0, "alice ls src exit 0")
+            testing.expect_stdout_contains(out, "main.c",
                 "alice sees src/main.c")
         }
 
-        aeocha.it("(A) super sets +bob -* ACL on src") callback {
+        spec.it("(A) super sets +bob -* ACL on src") callback {
             out, status, err = sh(cmd_set_acl)
-            aeocha.expect_no_spawn_error(fw, err, "spawn ok")
-            aeocha.expect_exit(fw, status, 0, "acl set exit 0")
+            testing.expect_no_spawn_error(err, "spawn ok")
+            testing.expect_exit(status, 0, "acl set exit 0")
         }
 
-        aeocha.it("(A) super reads ACL back via 'acl get'") callback {
+        spec.it("(A) super reads ACL back via 'acl get'") callback {
             out, status, err = sh(cmd_get_acl)
-            aeocha.expect_exit(fw, status, 0, "acl get exit 0")
-            aeocha.expect_stdout_contains(fw, out, "+bob",
+            testing.expect_exit(status, 0, "acl get exit 0")
+            testing.expect_stdout_contains(out, "+bob",
                 "acl get shows +bob")
-            aeocha.expect_stdout_contains(fw, out, "-*",
+            testing.expect_stdout_contains(out, "-*",
                 "acl get shows -*")
         }
 
-        aeocha.it("(C) alice gets 404 on src/main.c after ACL set") callback {
+        spec.it("(C) alice gets 404 on src/main.c after ACL set") callback {
             resp, http_err = http_get_with_user(url_r4_cat_main, "alice")
-            aeocha.assert_str_eq(fw, http_err, "", "transport ok")
+            spec.assert_str_eq(http_err, "", "transport ok")
             status = resp_status(resp)
-            aeocha.assert_eq(fw, status, 404,
+            spec.assert_eq(status, 404,
                 "alice forbidden on src/main.c → 404")
             resp_free(resp)
         }
 
-        aeocha.it("(C) alice's listing has no 'src' name, has 'hidden' kind") callback {
+        spec.it("(C) alice's listing has no 'src' name, has 'hidden' kind") callback {
             resp, http_err = http_get_with_user(url_r4_list, "alice")
-            aeocha.assert_str_eq(fw, http_err, "", "transport ok")
-            aeocha.expect_http_status(fw, resp, 200, "list 200")
+            spec.assert_str_eq(http_err, "", "transport ok")
+            httptest.expect_http_status(resp, 200, "list 200")
             body = resp_body(resp)
             // alice should NOT see "name":"src"
             has_name_src = string_contains(body, "\"name\":\"src\"")
-            aeocha.assert_eq(fw, has_name_src, 0,
+            spec.assert_eq(has_name_src, 0,
                 "alice's listing has no 'src' name")
             // She SHOULD see a "kind":"hidden" entry.
-            aeocha.expect_http_body_contains(fw, resp,
+            httptest.expect_http_body_contains(resp,
                 "\"kind\":\"hidden\"", "alice sees hidden entry")
             resp_free(resp)
         }
 
-        aeocha.it("(C) bob's listing keeps src name (+bob allows him)") callback {
+        spec.it("(C) bob's listing keeps src name (+bob allows him)") callback {
             resp, http_err = http_get_with_user(url_r4_list, "bob")
-            aeocha.assert_str_eq(fw, http_err, "", "transport ok")
-            aeocha.expect_http_status(fw, resp, 200, "list 200")
-            aeocha.expect_http_body_contains(fw, resp,
+            spec.assert_str_eq(http_err, "", "transport ok")
+            httptest.expect_http_status(resp, 200, "list 200")
+            httptest.expect_http_body_contains(resp,
                 "\"name\":\"src\"", "bob sees src")
             resp_free(resp)
         }
 
-        aeocha.it("(F) super-user cats src/main.c despite ACL") callback {
+        spec.it("(F) super-user cats src/main.c despite ACL") callback {
             out, status, err = sh(cmd_super_cat)
-            aeocha.expect_exit(fw, status, 0, "super cat exit 0")
-            aeocha.expect_stdout_contains(fw, out, "int main",
+            testing.expect_exit(status, 0, "super cat exit 0")
+            testing.expect_stdout_contains(out, "int main",
                 "super sees main() body")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

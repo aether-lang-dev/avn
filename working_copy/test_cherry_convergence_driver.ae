@@ -9,7 +9,8 @@
 // Fixtures are at tests/fixtures/cherry/ relative to the avn repo
 // root (the cwd aeb spawns the driver from).
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -46,17 +47,17 @@ _sha_cmd(wc: string, file: string, missing: string) -> string {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin    = os_getenv("AVN_BIN")
     admin_bin  = os_getenv("ADMIN_BIN")
     server_bin = os_getenv("SERVER_BIN")
 
     repo = "/tmp/avn_aeb_cherry_repo"
-    port = "9720"
+    port = "9721"
     wc_t = "/tmp/avn_cherry_trunk_wc"
     wc_a = "/tmp/avn_cherry_a_wc"
     wc_b = "/tmp/avn_cherry_b_wc"
-    url  = "http://127.0.0.1:9720/demo"
+    url  = "http://127.0.0.1:9721/demo"
     pidf = "/tmp/avn_cherry_srv.pid"
     // Workspace root derived from AVN_BIN (= $WORKSPACE/target/avn/bin/avn)
     // via bash parameter expansion stripping the trailing four segments.
@@ -64,7 +65,9 @@ main() {
     // the fixtures dir directly. Aether eats `${...}` in string literals,
     // so we splice the parameter-expansion sigil in via concat.
     dollar = "$"
-    fix = string.concat(dollar, "{AVN_BIN%/*/*/*/*}/tests/fixtures/cherry")
+    // AVN_BIN is <root>/target/build/avn/bin/avn — strip 5 components
+    // (target/build/avn/bin/avn) to land on the repo root.
+    fix = string.concat(dollar, "{AVN_BIN%/*/*/*/*/*}/tests/fixtures/cherry")
 
     // ---- bring up server ---------------------------------------------------
     setup = "rm -rf "
@@ -94,6 +97,12 @@ main() {
     kill_srv = "kill $(cat "
     kill_srv = string.concat(kill_srv, pidf)
     kill_srv = string.concat(kill_srv, ") 2>/dev/null || true")
+    // Belt-and-braces: a prior run once leaked the server past the
+    // pid-file kill and squatted the port for every later test that
+    // shared it. Match the exact spawn command line.
+    kill_srv = string.concat(kill_srv, "; pkill -f 'avnserver demo ")
+    kill_srv = string.concat(kill_srv, repo)
+    kill_srv = string.concat(kill_srv, "' 2>/dev/null || true")
 
     _, setup_st, _ = sh(setup)
     _ignore_spawn, spawn_st, _ = sh(spawn_srv)
@@ -281,59 +290,59 @@ main() {
     mi_b = string.concat(mi_b, url)
     mi_b = string.concat(mi_b, " --target release_b --source trunk | wc -l")
 
-    aeocha.describe(fw, "cherry-pick convergence (limits-of-merging)") {
+    spec.describe(fw, "cherry-pick convergence (limits-of-merging)") {
 
-        aeocha.it("setup: empty repo created") callback {
-            aeocha.expect_exit(fw, setup_st, 0, "avnadmin create exit 0")
+        spec.it("setup: empty repo created") callback {
+            testing.expect_exit(setup_st, 0, "avnadmin create exit 0")
         }
 
-        aeocha.it("setup: server up on port 9720") callback {
-            aeocha.expect_exit(fw, spawn_st, 0, "spawn shell exit 0")
+        spec.it("setup: server up on port 9721") callback {
+            testing.expect_exit(spawn_st, 0, "spawn shell exit 0")
         }
 
-        aeocha.it("trunk: r1..r5 commits + 2 server-side branches succeed") callback {
+        spec.it("trunk: r1..r5 commits + 2 server-side branches succeed") callback {
             // Diagnostic logs at /tmp/avn_cherry_srv.log + the per-step
             // .log files (m3/m4/sweep) if anything goes wrong.
-            aeocha.expect_exit(fw, build_trunk_st, 0, "trunk build exit 0")
+            testing.expect_exit(build_trunk_st, 0, "trunk build exit 0")
         }
 
-        aeocha.it("scenario A (C4→C3→sweep) completes without conflict") callback {
-            aeocha.expect_exit(fw, do_a_st, 0, "scenario A exit 0")
+        spec.it("scenario A (C4→C3→sweep) completes without conflict") callback {
+            testing.expect_exit(do_a_st, 0, "scenario A exit 0")
         }
 
-        aeocha.it("scenario B (C3→C4→sweep) completes without conflict") callback {
-            aeocha.expect_exit(fw, do_b_st, 0, "scenario B exit 0")
+        spec.it("scenario B (C3→C4→sweep) completes without conflict") callback {
+            testing.expect_exit(do_b_st, 0, "scenario B exit 0")
         }
 
-        aeocha.it("convergence: app.rb identical between A and B") callback {
+        spec.it("convergence: app.rb identical between A and B") callback {
             sa, _, _ = sh(sha_a_app)
             sb, _, _ = sh(sha_b_app)
-            aeocha.assert_str_eq(fw, string.trim(sa), string.trim(sb),
+            spec.assert_str_eq(string.trim(sa), string.trim(sb),
                 "release_a/app.rb sha == release_b/app.rb sha")
         }
 
-        aeocha.it("convergence: happy_path_test.rb identical between A and B") callback {
+        spec.it("convergence: happy_path_test.rb identical between A and B") callback {
             sa, _, _ = sh(sha_a_test)
             sb, _, _ = sh(sha_b_test)
-            aeocha.assert_str_eq(fw, string.trim(sa), string.trim(sb),
+            spec.assert_str_eq(string.trim(sa), string.trim(sb),
                 "release_a/happy_path_test.rb sha == release_b/...")
         }
 
-        aeocha.it("convergence: Gemfile identical between A and B") callback {
+        spec.it("convergence: Gemfile identical between A and B") callback {
             sa, _, _ = sh(sha_a_gem)
             sb, _, _ = sh(sha_b_gem)
-            aeocha.assert_str_eq(fw, string.trim(sa), string.trim(sb),
+            spec.assert_str_eq(string.trim(sa), string.trim(sb),
                 "release_a/Gemfile sha == release_b/Gemfile sha")
         }
 
-        aeocha.it("convergence: branches match trunk@HEAD's app.rb") callback {
+        spec.it("convergence: branches match trunk@HEAD's app.rb") callback {
             sa, _, _ = sh(sha_a_app)
             st, _, _ = sh(sha_t_app)
-            aeocha.assert_str_eq(fw, string.trim(sa), string.trim(st),
+            spec.assert_str_eq(string.trim(sa), string.trim(st),
                 "release_a/app.rb sha == trunk/app.rb sha")
         }
 
-        aeocha.it("ledger: release_a has integrated revs from trunk") callback {
+        spec.it("ledger: release_a has integrated revs from trunk") callback {
             // The mi_a command pipes `avn merged ... | wc -l`,
             // so stdout is a single-line decimal count. Three
             // cherry-picked revs (C3, C4, C5) means at least 3 SHAs
@@ -344,20 +353,20 @@ main() {
             trimmed = string.trim(out)
             n = 0
             if string.try_int(trimmed) == 1 { n = string.get_int(trimmed) }
-            aeocha.assert_gt(fw, n, 2, "at least 3 integrated SHAs")
+            spec.assert_gt(n, 2, "at least 3 integrated SHAs")
         }
 
-        aeocha.it("ledger: release_b has integrated revs from trunk") callback {
+        spec.it("ledger: release_b has integrated revs from trunk") callback {
             out, _, _ = sh(mi_b)
             trimmed = string.trim(out)
             n = 0
             if string.try_int(trimmed) == 1 { n = string.get_int(trimmed) }
-            aeocha.assert_gt(fw, n, 2, "at least 3 integrated SHAs")
+            spec.assert_gt(n, 2, "at least 3 integrated SHAs")
         }
     }
 
     // teardown — fire and forget; don't assert.
     sh(kill_srv)
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

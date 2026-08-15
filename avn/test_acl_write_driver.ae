@@ -4,7 +4,8 @@
 // Aether driver for write-side ACL enforcement + copy guard.
 // Round 249. Migrated from avn/test_acl_write.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_ACL_WRITE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -95,63 +96,63 @@ main() {
     super_copy = string.concat(super_copy, url)
     super_copy = string.concat(super_copy, "/src-mirror --author super --log 'super copies' 2>&1 | grep -c 'Committed revision' || true")
 
-    aeocha.describe(fw, "write-side ACL + copy guard") {
+    spec.describe(fw, "write-side ACL + copy guard") {
 
-        aeocha.it("(A) super sets ACL: +alice:rw +chuck:r -* on src") callback {
+        spec.it("(A) super sets ACL: +alice:rw +chuck:r -* on src") callback {
             _, st, _ = sh(acl_set)
-            aeocha.expect_exit(fw, st, 0, "acl set exit 0")
+            testing.expect_exit(st, 0, "acl set exit 0")
         }
 
-        aeocha.it("(B) alice can commit in src") callback {
+        spec.it("(B) alice can commit in src") callback {
             out, _, _ = sh(alice_commit)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 commit")
+            testing.expect_stdout_contains(out, "1", "1 commit")
         }
 
-        aeocha.it("(C) bob refused at src") callback {
+        spec.it("(C) bob refused at src") callback {
             out, _, _ = sh(bob_commit)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 commits")
+            testing.expect_stdout_contains(out, "0", "0 commits")
         }
 
-        aeocha.it("(D) chuck (read-only) refused write to src") callback {
+        spec.it("(D) chuck (read-only) refused write to src") callback {
             out, _, _ = sh(chuck_commit)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 commits")
+            testing.expect_stdout_contains(out, "0", "0 commits")
         }
 
-        aeocha.it("(D) chuck can still read src/alice.txt") callback {
+        spec.it("(D) chuck can still read src/alice.txt") callback {
             out, _, _ = sh(chuck_cat)
-            aeocha.expect_stdout_contains(fw, out, "hello", "chuck reads")
+            testing.expect_stdout_contains(out, "hello", "chuck reads")
         }
 
-        aeocha.it("(E) anon refused at src") callback {
+        spec.it("(E) anon refused at src") callback {
             out, _, _ = sh(anon_commit_src)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 commits")
+            testing.expect_stdout_contains(out, "0", "0 commits")
         }
 
-        aeocha.it("(E) anon can commit at repo root (no ACL)") callback {
+        spec.it("(E) anon can commit at repo root (no ACL)") callback {
             out, _, _ = sh(anon_commit_root)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 commit")
+            testing.expect_stdout_contains(out, "1", "1 commit")
         }
 
-        aeocha.it("(F) bob can't self-elevate via acl set") callback {
+        spec.it("(F) bob can't self-elevate via acl set") callback {
             out, _, _ = sh(bob_self_elev)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 commits")
+            testing.expect_stdout_contains(out, "0", "0 commits")
         }
 
-        aeocha.it("(G) super-user commits in src bypassing ACL") callback {
+        spec.it("(G) super-user commits in src bypassing ACL") callback {
             out, _, _ = sh(super_commit)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 commit")
+            testing.expect_stdout_contains(out, "1", "1 commit")
         }
 
-        aeocha.it("copy guard: bob can't copy denied subtree") callback {
+        spec.it("copy guard: bob can't copy denied subtree") callback {
             out, _, _ = sh(bob_copy)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 commits")
+            testing.expect_stdout_contains(out, "0", "0 commits")
         }
 
-        aeocha.it("copy guard: super-user copies denied subtree") callback {
+        spec.it("copy guard: super-user copies denied subtree") callback {
             out, _, _ = sh(super_copy)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 commit")
+            testing.expect_stdout_contains(out, "1", "1 commit")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

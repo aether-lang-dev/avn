@@ -6,7 +6,8 @@
 // against the demo-seeded avnserver fixture (per the standard
 // `aether.driver_test` shape).
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -39,7 +40,7 @@ sh_(cmd: string) {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avnsync_bin = os_getenv("AVNSYNC_DRIVER_BIN")
     port        = os_getenv("AVNSYNC_PORT")
 
@@ -61,9 +62,9 @@ main() {
     // tmp dirs they'd refuse init.
     sh_("rm -rf /tmp/avnsync_basic_local /tmp/avnsync_basic_local2")
 
-    aeocha.describe(fw, "avnsync v1 CLI primitives vs demo repo") {
+    spec.describe(fw, "avnsync v1 CLI primitives vs demo repo") {
 
-        aeocha.it("init creates the sync dir + state DB + files") callback {
+        spec.it("init creates the sync dir + state DB + files") callback {
             a = argv_new()
             argv_push(a, "init")
             argv_push(a, url)
@@ -71,30 +72,30 @@ main() {
             argv_push(a, "main")
             argv_push(a, sync_dir)
             out, st, err = os.run_capture(avnsync_bin, a, null)
-            aeocha.expect_no_spawn_error(fw, err, "spawn ok")
-            aeocha.expect_exit(fw, st, 0, "init exit 0")
-            aeocha.expect_stdout_contains(fw, out, "ok. paired with rev",
+            testing.expect_no_spawn_error(err, "spawn ok")
+            testing.expect_exit(st, 0, "init exit 0")
+            testing.expect_stdout_contains(out, "ok. paired with rev",
                                           "init success line")
             // State DB present.
             chk_a = argv_new()
             argv_push(chk_a, "-c")
             argv_push(chk_a, "test -f /tmp/avnsync_basic_local/.avnsync/state.db && echo OK")
             chk_out, chk_st, _ = os.run_capture("/bin/bash", chk_a, null)
-            aeocha.expect_exit(fw, chk_st, 0, "state.db file exists")
-            aeocha.expect_stdout_contains(fw, chk_out, "OK", "state.db marker")
+            testing.expect_exit(chk_st, 0, "state.db file exists")
+            testing.expect_stdout_contains(chk_out, "OK", "state.db marker")
         }
 
-        aeocha.it("status reports clean immediately after init") callback {
+        spec.it("status reports clean immediately after init") callback {
             a = argv_new()
             argv_push(a, "status")
             argv_push(a, sync_dir)
             out, st, _ = os.run_capture(avnsync_bin, a, null)
-            aeocha.expect_exit(fw, st, 0, "status exit 0")
-            aeocha.expect_stdout_contains(fw, out, "nothing to push",
+            testing.expect_exit(st, 0, "status exit 0")
+            testing.expect_stdout_contains(out, "nothing to push",
                                           "clean state")
         }
 
-        aeocha.it("status detects modify + delete + new") callback {
+        spec.it("status detects modify + delete + new") callback {
             // The demo seed always lands one file at path "README"
             // among others (avn-seed shape). Modify it, then add a
             // new sibling, then delete a known file (or skip if
@@ -105,32 +106,32 @@ main() {
             argv_push(a, "status")
             argv_push(a, sync_dir)
             out, st, _ = os.run_capture(avnsync_bin, a, null)
-            aeocha.expect_exit(fw, st, 0, "status exit 0")
-            aeocha.expect_stdout_contains(fw, out, "M README",
+            testing.expect_exit(st, 0, "status exit 0")
+            testing.expect_stdout_contains(out, "M README",
                                           "README marked modified")
-            aeocha.expect_stdout_contains(fw, out, "? newfile.txt",
+            testing.expect_stdout_contains(out, "? newfile.txt",
                                           "newfile.txt marked untracked")
         }
 
-        aeocha.it("push uploads local changes and clears state") callback {
+        spec.it("push uploads local changes and clears state") callback {
             a = argv_new()
             argv_push(a, "push")
             argv_push(a, sync_dir)
             out, st, _ = os.run_capture(avnsync_bin, a, null)
-            aeocha.expect_exit(fw, st, 0, "push exit 0")
-            aeocha.expect_stdout_contains(fw, out, "ok. now at rev",
+            testing.expect_exit(st, 0, "push exit 0")
+            testing.expect_stdout_contains(out, "ok. now at rev",
                                           "push success line")
             // Re-run status, expect clean.
             a2 = argv_new()
             argv_push(a2, "status")
             argv_push(a2, sync_dir)
             out2, st2, _ = os.run_capture(avnsync_bin, a2, null)
-            aeocha.expect_exit(fw, st2, 0, "post-push status exit 0")
-            aeocha.expect_stdout_contains(fw, out2, "nothing to push",
+            testing.expect_exit(st2, 0, "post-push status exit 0")
+            testing.expect_stdout_contains(out2, "nothing to push",
                                           "post-push state is clean")
         }
 
-        aeocha.it("second sync-dir pull sees the pushed changes") callback {
+        spec.it("second sync-dir pull sees the pushed changes") callback {
             // init a second local dir against the same repo,
             // verify it picks up the README modification + the
             // new file from the previous test.
@@ -141,7 +142,7 @@ main() {
             argv_push(a, "main")
             argv_push(a, sync_dir2)
             out, st, _ = os.run_capture(avnsync_bin, a, null)
-            aeocha.expect_exit(fw, st, 0, "init second sync-dir exit 0")
+            testing.expect_exit(st, 0, "init second sync-dir exit 0")
 
             // Check the README content reflects the local edit
             // from the previous test (we pushed it).
@@ -149,8 +150,8 @@ main() {
             argv_push(chk, "-c")
             argv_push(chk, "cat /tmp/avnsync_basic_local2/README")
             cout, cst, _ = os.run_capture("/bin/bash", chk, null)
-            aeocha.expect_exit(fw, cst, 0, "cat README")
-            aeocha.expect_stdout_contains(fw, cout, "locally-edited",
+            testing.expect_exit(cst, 0, "cat README")
+            testing.expect_stdout_contains(cout, "locally-edited",
                                           "README content propagated")
 
             // newfile.txt should be there too.
@@ -158,41 +159,41 @@ main() {
             argv_push(chk2, "-c")
             argv_push(chk2, "cat /tmp/avnsync_basic_local2/newfile.txt")
             cout2, cst2, _ = os.run_capture("/bin/bash", chk2, null)
-            aeocha.expect_exit(fw, cst2, 0, "cat newfile.txt")
-            aeocha.expect_stdout_contains(fw, cout2, "new-content",
+            testing.expect_exit(cst2, 0, "cat newfile.txt")
+            testing.expect_stdout_contains(cout2, "new-content",
                                           "newfile.txt content propagated")
         }
 
-        aeocha.it("pull on a fresh state DB reports up to date") callback {
+        spec.it("pull on a fresh state DB reports up to date") callback {
             // Right after the second init, parent_rev should ==
             // HEAD, so pull says "already up to date."
             a = argv_new()
             argv_push(a, "pull")
             argv_push(a, sync_dir2)
             out, st, _ = os.run_capture(avnsync_bin, a, null)
-            aeocha.expect_exit(fw, st, 0, "pull exit 0")
-            aeocha.expect_stdout_contains(fw, out, "already up to date",
+            testing.expect_exit(st, 0, "pull exit 0")
+            testing.expect_stdout_contains(out, "already up to date",
                                           "up-to-date message")
         }
 
-        aeocha.it("sync = pull-then-push, no-op when both clean") callback {
+        spec.it("sync = pull-then-push, no-op when both clean") callback {
             a = argv_new()
             argv_push(a, "sync")
             argv_push(a, sync_dir2)
             out, st, _ = os.run_capture(avnsync_bin, a, null)
-            aeocha.expect_exit(fw, st, 0, "sync exit 0")
-            aeocha.expect_stdout_contains(fw, out, "already up to date",
+            testing.expect_exit(st, 0, "sync exit 0")
+            testing.expect_stdout_contains(out, "already up to date",
                                           "pull half: up to date")
-            aeocha.expect_stdout_contains(fw, out, "nothing to push",
+            testing.expect_stdout_contains(out, "nothing to push",
                                           "push half: nothing to push")
         }
 
-        aeocha.it("help exits 0 and prints usage") callback {
+        spec.it("help exits 0 and prints usage") callback {
             a = argv_new()
             argv_push(a, "help")
             out, st, _ = os.run_capture(avnsync_bin, a, null)
-            aeocha.expect_exit(fw, st, 0, "help exit 0")
-            aeocha.expect_stdout_contains(fw, out, "avnsync — filesystem sync",
+            testing.expect_exit(st, 0, "help exit 0")
+            testing.expect_stdout_contains(out, "avnsync — filesystem sync",
                                           "help banner present")
         }
     }
@@ -200,5 +201,5 @@ main() {
     // Cleanup tmp dirs so future runs don't trip on stale state.
     sh_("rm -rf /tmp/avnsync_basic_local /tmp/avnsync_basic_local2")
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

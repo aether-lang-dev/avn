@@ -3,7 +3,7 @@
 //
 // Aether driver for avn log --verbose integration test. Round 235
 // canary for HTTP-asserting tests using std.http.client +
-// aeocha.expect_http_*.
+// httptest.expect_http_*.
 //
 // Migrated from the bash test_log_verbose.sh. Reads $AVN_BIN
 // (binary-under-test) and $TEST_LOG_VERBOSE_PORT (fixture
@@ -17,7 +17,9 @@
 //      action/path entries match seeder + scripted history.
 //   3. Spot-check the CLI `avn log -v` "Changed paths:" output.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
+import std.http.client.httptest
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -38,7 +40,7 @@ argv_push(argv: ptr, s: string) { list_add_raw(argv, s) }
 // prototypes when called from closure bodies (Round 234 finding).
 do_http_get(url: string) -> {
     req = client.request("GET", url)
-    client.set_timeout(req, 5)
+    client.set_timeout(req, 5s)
     resp, err = client.send_request(req)
     client.request_free(req)
     return resp, err
@@ -65,7 +67,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_LOG_VERBOSE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -114,98 +116,98 @@ main() {
     url_r5 = string.concat(paths_base, "5/paths")
     url_r6 = string.concat(paths_base, "6/paths")
 
-    aeocha.describe(fw, "avn log -v + /rev/N/paths") {
+    spec.describe(fw, "avn log -v + /rev/N/paths") {
 
-        aeocha.it("WC prep r4..r6 succeeded") callback {
-            aeocha.expect_exit(fw, r4_st, 0, "r4 add NEW commit ok")
-            aeocha.expect_exit(fw, r5_st, 0, "r5 README commit ok")
-            aeocha.expect_exit(fw, r6_st, 0, "r6 rm NEW commit ok")
+        spec.it("WC prep r4..r6 succeeded") callback {
+            testing.expect_exit(r4_st, 0, "r4 add NEW commit ok")
+            testing.expect_exit(r5_st, 0, "r5 README commit ok")
+            testing.expect_exit(r6_st, 0, "r6 rm NEW commit ok")
         }
 
-        aeocha.it("/rev/4/paths shows A NEW") callback {
+        spec.it("/rev/4/paths shows A NEW") callback {
             resp, http_err = do_http_get(url_r4)
-            aeocha.assert_str_eq(fw, http_err, "", "r4 transport ok")
-            aeocha.expect_http_status(fw, resp, 200, "r4 paths 200")
-            aeocha.expect_http_body_contains(fw, resp,
+            spec.assert_str_eq(http_err, "", "r4 transport ok")
+            httptest.expect_http_status(resp, 200, "r4 paths 200")
+            httptest.expect_http_body_contains(resp,
                 "\"action\":\"A\",\"path\":\"NEW\"", "r4 adds NEW")
             resp_free(resp)
         }
 
-        aeocha.it("/rev/5/paths shows M README") callback {
+        spec.it("/rev/5/paths shows M README") callback {
             resp, http_err = do_http_get(url_r5)
-            aeocha.assert_str_eq(fw, http_err, "", "r5 transport ok")
-            aeocha.expect_http_status(fw, resp, 200, "r5 paths 200")
-            aeocha.expect_http_body_contains(fw, resp,
+            spec.assert_str_eq(http_err, "", "r5 transport ok")
+            httptest.expect_http_status(resp, 200, "r5 paths 200")
+            httptest.expect_http_body_contains(resp,
                 "\"action\":\"M\",\"path\":\"README\"", "r5 mods README")
             resp_free(resp)
         }
 
-        aeocha.it("/rev/6/paths shows D NEW") callback {
+        spec.it("/rev/6/paths shows D NEW") callback {
             resp, http_err = do_http_get(url_r6)
-            aeocha.assert_str_eq(fw, http_err, "", "r6 transport ok")
-            aeocha.expect_http_status(fw, resp, 200, "r6 paths 200")
-            aeocha.expect_http_body_contains(fw, resp,
+            spec.assert_str_eq(http_err, "", "r6 transport ok")
+            httptest.expect_http_status(resp, 200, "r6 paths 200")
+            httptest.expect_http_body_contains(resp,
                 "\"action\":\"D\",\"path\":\"NEW\"", "r6 drops NEW")
             resp_free(resp)
         }
 
-        aeocha.it("/rev/0/paths is empty") callback {
+        spec.it("/rev/0/paths is empty") callback {
             resp, http_err = do_http_get(url_r0)
-            aeocha.assert_str_eq(fw, http_err, "", "r0 transport ok")
-            aeocha.expect_http_status(fw, resp, 200, "r0 paths 200")
+            spec.assert_str_eq(http_err, "", "r0 transport ok")
+            httptest.expect_http_status(resp, 200, "r0 paths 200")
             // Empty array = no "action" field anywhere in the body
             body = resp_body(resp)
             // assert by NOT containing "action"
             if string.length(body) > 0 {
                 contains = string_contains(body, "\"action\"")
-                aeocha.assert_eq(fw, contains, 0, "r0 has no action entries")
+                spec.assert_eq(contains, 0, "r0 has no action entries")
             }
             resp_free(resp)
         }
 
-        aeocha.it("/rev/1/paths shows seeded adds") callback {
+        spec.it("/rev/1/paths shows seeded adds") callback {
             resp, http_err = do_http_get(url_r1)
-            aeocha.assert_str_eq(fw, http_err, "", "r1 transport ok")
-            aeocha.expect_http_status(fw, resp, 200, "r1 paths 200")
-            aeocha.expect_http_body_contains(fw, resp,
+            spec.assert_str_eq(http_err, "", "r1 transport ok")
+            httptest.expect_http_status(resp, 200, "r1 paths 200")
+            httptest.expect_http_body_contains(resp,
                 "\"action\":\"A\",\"path\":\"README\"", "r1 adds README")
-            aeocha.expect_http_body_contains(fw, resp,
+            httptest.expect_http_body_contains(resp,
                 "\"action\":\"A\",\"path\":\"src/main.c\"", "r1 adds src/main.c")
             resp_free(resp)
         }
 
-        aeocha.it("avn log -v shows Changed paths block per rev") callback {
+        spec.it("avn log -v shows Changed paths block per rev") callback {
             argv = argv_new()
             argv_push(argv, "log")
             argv_push(argv, "-v")
             argv_push(argv, url)
             out, status, err = os.run_capture(avn_bin, argv, null)
-            aeocha.expect_no_spawn_error(fw, err, "spawn ok")
-            aeocha.expect_exit(fw, status, 0, "avn log -v exit 0")
+            testing.expect_no_spawn_error(err, "spawn ok")
+            testing.expect_exit(status, 0, "avn log -v exit 0")
             // 7 revs (r0..r6) → 7 "Changed paths:" headers.
-            aeocha.expect_stdout_contains(fw, out, "Changed paths:",
+            testing.expect_stdout_contains(out, "Changed paths:",
                 "log -v has Changed paths header")
-            aeocha.expect_stdout_contains(fw, out, "A /NEW",
+            testing.expect_stdout_contains(out, "A /NEW",
                 "log -v shows A NEW (r4)")
-            aeocha.expect_stdout_contains(fw, out, "M /README",
+            testing.expect_stdout_contains(out, "M /README",
                 "log -v shows M README (r5)")
-            aeocha.expect_stdout_contains(fw, out, "D /NEW",
+            testing.expect_stdout_contains(out, "D /NEW",
                 "log -v shows D NEW (r6)")
         }
 
-        aeocha.it("avn log (bare) has no Changed paths header") callback {
+        spec.it("avn log (bare) has no Changed paths header") callback {
             argv = argv_new()
             argv_push(argv, "log")
             argv_push(argv, url)
             out, status, err = os.run_capture(avn_bin, argv, null)
-            aeocha.expect_no_spawn_error(fw, err, "spawn ok")
-            aeocha.expect_exit(fw, status, 0, "avn log exit 0")
+            testing.expect_no_spawn_error(err, "spawn ok")
+            testing.expect_exit(status, 0, "avn log exit 0")
             // Should NOT have "Changed paths:" anywhere
             body_has = string_contains(out, "Changed paths:")
-            aeocha.assert_eq(fw, body_has, 0,
+            spec.assert_eq(body_has, 0,
                 "bare log has no Changed paths block")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

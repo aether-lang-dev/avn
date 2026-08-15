@@ -4,7 +4,8 @@
 // Aether driver for WC-backed commit test. Round 238.
 // Migrated from working_copy/test_commit.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_COMMIT_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -84,58 +85,58 @@ main() {
     cd_noop_commit = string.concat(cd_noop_commit, avn_bin)
     cd_noop_commit = string.concat(cd_noop_commit, " commit --author foo --log empty")
 
-    aeocha.describe(fw, "WC-backed commit") {
+    spec.describe(fw, "WC-backed commit") {
 
-        aeocha.it("prep: commit returns rev 4") callback {
-            aeocha.expect_exit(fw, prep_st_, 0, "checkout+edit+commit exit 0")
+        spec.it("prep: commit returns rev 4") callback {
+            testing.expect_exit(prep_st_, 0, "checkout+edit+commit exit 0")
         }
 
-        aeocha.it("WC clean after commit (status empty)") callback {
+        spec.it("WC clean after commit (status empty)") callback {
             out, status, _ = sh(cd_status)
-            aeocha.expect_exit(fw, status, 0, "status exit 0")
-            aeocha.assert_str_eq(fw, out, "", "status is empty")
+            testing.expect_exit(status, 0, "status exit 0")
+            spec.assert_str_eq(out, "", "status is empty")
         }
 
-        aeocha.it("wc.db base_rev advanced to 4") callback {
+        spec.it("wc.db base_rev advanced to 4") callback {
             out, _, _ = sh(q_base_rev)
-            aeocha.expect_stdout_contains(fw, out, "4", "base_rev = 4")
+            testing.expect_stdout_contains(out, "4", "base_rev = 4")
         }
 
-        aeocha.it("remote README has new content") callback {
+        spec.it("remote README has new content") callback {
             out, status, _ = sh(cat_readme)
-            aeocha.expect_exit(fw, status, 0, "cat README exit 0")
-            aeocha.expect_stdout_contains(fw, out, "new hello content",
+            testing.expect_exit(status, 0, "cat README exit 0")
+            testing.expect_stdout_contains(out, "new hello content",
                 "remote README updated")
         }
 
-        aeocha.it("remote NEWFILE exists with new body") callback {
+        spec.it("remote NEWFILE exists with new body") callback {
             out, status, _ = sh(cat_newfile)
-            aeocha.expect_exit(fw, status, 0, "cat NEWFILE exit 0")
-            aeocha.expect_stdout_contains(fw, out, "new file body",
+            testing.expect_exit(status, 0, "cat NEWFILE exit 0")
+            testing.expect_stdout_contains(out, "new file body",
                 "remote NEWFILE present")
         }
 
-        aeocha.it("remote src/main.c at r4 → 404") callback {
+        spec.it("remote src/main.c at r4 → 404") callback {
             out, _, _ = sh(main_c_curl)
-            aeocha.expect_stdout_contains(fw, out, "404",
+            testing.expect_stdout_contains(out, "404",
                 "main.c gone at r4 (curl reports 404)")
         }
 
-        aeocha.it("rev 4 author + log via avn info") callback {
+        spec.it("rev 4 author + log via avn info") callback {
             out, status, _ = sh(info_r4)
-            aeocha.expect_exit(fw, status, 0, "info exit 0")
-            aeocha.expect_stdout_line_after(fw, out, "Author:", "wc-user",
+            testing.expect_exit(status, 0, "info exit 0")
+            testing.expect_stdout_line_after(out, "Author:", "wc-user",
                 "rev 4 author")
-            aeocha.expect_stdout_line_after(fw, out, "Log:", "WC-backed commit demo",
+            testing.expect_stdout_line_after(out, "Log:", "WC-backed commit demo",
                 "rev 4 log")
         }
 
-        aeocha.it("no-op commit prints 'No changes to commit.'") callback {
+        spec.it("no-op commit prints 'No changes to commit.'") callback {
             out, _, _ = sh(cd_noop_commit)
-            aeocha.expect_stdout_contains(fw, out, "No changes to commit.",
+            testing.expect_stdout_contains(out, "No changes to commit.",
                 "no-op message")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

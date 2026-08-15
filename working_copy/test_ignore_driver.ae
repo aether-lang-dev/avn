@@ -7,7 +7,8 @@
 // Each step does setup-and-assert in one shell pipeline through
 // /bin/sh -c (cd + avn ops + status capture + grep).
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -30,7 +31,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_IGNORE_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -82,64 +83,64 @@ main() {
     cleanup = string.concat(cleanup, avn_bin)
     cleanup = string.concat(cleanup, " propdel svn:ignore src >/dev/null")
 
-    aeocha.describe(fw, "svn:ignore") {
+    spec.describe(fw, "svn:ignore") {
 
-        aeocha.it("prep WC + unversioned files succeeded") callback {
-            aeocha.expect_exit(fw, prep_st, 0, "checkout + write files exit 0")
+        spec.it("prep WC + unversioned files succeeded") callback {
+            testing.expect_exit(prep_st, 0, "checkout + write files exit 0")
         }
 
-        aeocha.it("3 unversioned ?-entries before ignore") callback {
+        spec.it("3 unversioned ?-entries before ignore") callback {
             out, _, _ = sh(cd_status)
-            aeocha.expect_stdout_contains(fw, out, "3", "3 unversioned")
+            testing.expect_stdout_contains(out, "3", "3 unversioned")
         }
 
-        aeocha.it("svn:ignore '*.o' filters .o files from status") callback {
+        spec.it("svn:ignore '*.o' filters .o files from status") callback {
             // set ignore, then status should show only 1 ?-entry (notes.txt)
             _, st, _ = sh(set_o)
-            aeocha.expect_exit(fw, st, 0, "propset exit 0")
+            testing.expect_exit(st, 0, "propset exit 0")
             out, _, _ = sh(cd_status)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 unversioned after *.o")
+            testing.expect_stdout_contains(out, "1", "1 unversioned after *.o")
         }
 
-        aeocha.it("notes.txt still listed after *.o ignore") callback {
+        spec.it("notes.txt still listed after *.o ignore") callback {
             out, _, _ = sh(cd_status_full)
-            aeocha.expect_stdout_contains(fw, out, "notes.txt",
+            testing.expect_stdout_contains(out, "notes.txt",
                 "notes.txt visible")
         }
 
-        aeocha.it("multi-pattern svn:ignore filters both") callback {
+        spec.it("multi-pattern svn:ignore filters both") callback {
             _, st, _ = sh(set_both)
-            aeocha.expect_exit(fw, st, 0, "propset both patterns exit 0")
+            testing.expect_exit(st, 0, "propset both patterns exit 0")
             out, _, _ = sh(cd_status)
-            aeocha.expect_stdout_contains(fw, out, "0",
+            testing.expect_stdout_contains(out, "0",
                 "0 unversioned with *.o + notes.txt")
         }
 
-        aeocha.it("blank lines in svn:ignore are tolerated") callback {
+        spec.it("blank lines in svn:ignore are tolerated") callback {
             // Now only *.o filtered; notes.txt should reappear.
             _, st, _ = sh(set_blanks)
-            aeocha.expect_exit(fw, st, 0, "propset blank-line patterns exit 0")
+            testing.expect_exit(st, 0, "propset blank-line patterns exit 0")
             out, _, _ = sh(cd_status_full)
-            aeocha.expect_stdout_contains(fw, out, "notes.txt",
+            testing.expect_stdout_contains(out, "notes.txt",
                 "notes.txt visible again")
         }
 
-        aeocha.it("root-level *.o not affected by src/ ignore") callback {
+        spec.it("root-level *.o not affected by src/ ignore") callback {
             _, st, _ = sh(salt_top)
-            aeocha.expect_exit(fw, st, 0, "salt top *.o exit 0")
+            testing.expect_exit(st, 0, "salt top *.o exit 0")
             out, _, _ = sh(cd_status_full)
-            aeocha.expect_stdout_contains(fw, out, "top-ignore-me.o",
+            testing.expect_stdout_contains(out, "top-ignore-me.o",
                 "root *.o still visible")
         }
 
-        aeocha.it("clean WC after cleanup + propdel") callback {
+        spec.it("clean WC after cleanup + propdel") callback {
             _, st, _ = sh(cleanup)
-            aeocha.expect_exit(fw, st, 0, "cleanup + propdel exit 0")
+            testing.expect_exit(st, 0, "cleanup + propdel exit 0")
             out, st2, _ = sh(cd_status_full)
-            aeocha.expect_exit(fw, st2, 0, "final status exit 0")
-            aeocha.assert_str_eq(fw, out, "", "status is empty")
+            testing.expect_exit(st2, 0, "final status exit 0")
+            spec.assert_str_eq(out, "", "status is empty")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

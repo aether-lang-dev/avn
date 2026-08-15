@@ -4,7 +4,8 @@
 // Aether driver for `avn cp` ACL gate + auto-follow.
 // Round 252. Migrated from avn/test_acl_cp_follow.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_ACL_CP_FOLLOW_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -129,68 +130,68 @@ main() {
     nested_rebased_check = string.concat(nested_rebased_check, base)
     nested_rebased_check = string.concat(nested_rebased_check, "/rev/9/acl/src-branch2/nested | grep -c '\"+alice:rw\"' || true")
 
-    aeocha.describe(fw, "avn cp ACL gate + auto-follow") {
+    spec.describe(fw, "avn cp ACL gate + auto-follow") {
 
-        aeocha.it("setup: r4 add nested") callback {
+        spec.it("setup: r4 add nested") callback {
             _, st, _ = sh(setup)
-            aeocha.expect_exit(fw, st, 0, "setup exit 0")
+            testing.expect_exit(st, 0, "setup exit 0")
         }
 
-        aeocha.it("(A) super sets ACL on src; alice copies → src-branch") callback {
+        spec.it("(A) super sets ACL on src; alice copies → src-branch") callback {
             _, st1, _ = sh(acl_set_src)
-            aeocha.expect_exit(fw, st1, 0, "acl set exit 0")
+            testing.expect_exit(st1, 0, "acl set exit 0")
             out, _, _ = sh(alice_cp)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 commit (alice cp)")
+            testing.expect_stdout_contains(out, "1", "1 commit (alice cp)")
         }
 
-        aeocha.it("(F) auto-follow: bob denied on src-branch (404)") callback {
+        spec.it("(F) auto-follow: bob denied on src-branch (404)") callback {
             out, _, _ = sh(bob_branch_curl)
-            aeocha.expect_stdout_contains(fw, out, "404", "404 for bob")
+            testing.expect_stdout_contains(out, "404", "404 for bob")
         }
 
-        aeocha.it("(F) alice allowed on src-branch (200)") callback {
+        spec.it("(F) alice allowed on src-branch (200)") callback {
             out, _, _ = sh(alice_branch_curl)
-            aeocha.expect_stdout_contains(fw, out, "200", "200 for alice")
+            testing.expect_stdout_contains(out, "200", "200 for alice")
         }
 
-        aeocha.it("(B) bob's cp refused") callback {
+        spec.it("(B) bob's cp refused") callback {
             out, _, _ = sh(bob_cp)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 commits")
+            testing.expect_stdout_contains(out, "0", "0 commits")
         }
 
-        aeocha.it("(C) chuck (r-only) cp refused") callback {
+        spec.it("(C) chuck (r-only) cp refused") callback {
             out, _, _ = sh(chuck_cp)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 commits")
+            testing.expect_stdout_contains(out, "0", "0 commits")
         }
 
-        aeocha.it("(D) anonymous cp refused") callback {
+        spec.it("(D) anonymous cp refused") callback {
             out, _, _ = sh(anon_cp)
-            aeocha.expect_stdout_contains(fw, out, "0", "0 commits")
+            testing.expect_stdout_contains(out, "0", "0 commits")
         }
 
-        aeocha.it("(E) super cp succeeds") callback {
+        spec.it("(E) super cp succeeds") callback {
             out, _, _ = sh(super_cp)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 commit")
+            testing.expect_stdout_contains(out, "1", "1 commit")
         }
 
-        aeocha.it("(E/F) bob still denied on super-branch (404)") callback {
+        spec.it("(E/F) bob still denied on super-branch (404)") callback {
             out, _, _ = sh(bob_super_branch_curl)
-            aeocha.expect_stdout_contains(fw, out, "404", "404 for bob on super-branch")
+            testing.expect_stdout_contains(out, "404", "404 for bob on super-branch")
         }
 
-        aeocha.it("(G) nested ACL set + alice cp → src-branch2") callback {
+        spec.it("(G) nested ACL set + alice cp → src-branch2") callback {
             _, st1, _ = sh(acl_nested)
-            aeocha.expect_exit(fw, st1, 0, "acl nested exit 0")
+            testing.expect_exit(st1, 0, "acl nested exit 0")
             out, _, _ = sh(alice_branch2)
-            aeocha.expect_stdout_contains(fw, out, "1", "1 commit")
+            testing.expect_stdout_contains(out, "1", "1 commit")
         }
 
-        aeocha.it("(G) nested ACL rebased onto src-branch2/nested") callback {
+        spec.it("(G) nested ACL rebased onto src-branch2/nested") callback {
             out, _, _ = sh(nested_rebased_check)
-            aeocha.expect_stdout_contains(fw, out, "1",
+            testing.expect_stdout_contains(out, "1",
                 "+alice:rw rule found on src-branch2/nested")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

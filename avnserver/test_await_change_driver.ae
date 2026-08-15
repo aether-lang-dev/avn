@@ -6,7 +6,8 @@
 //   - since == HEAD, commit DURING the long-poll → moved=1 within
 //     the wake-up budget (250 ms poll resolution)
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -26,7 +27,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_AWAIT_PORT")
     rest    = string.concat("http://127.0.0.1:", string.concat(port, "/repos/demo"))
@@ -50,7 +51,9 @@ main() {
 
     // Case 2: since=3 (matches HEAD), short timeout. Should wait
     // ~timeout seconds then respond moved=0.
-    case2 = "/usr/bin/time -f '%e' curl -s '"
+    // (was `/usr/bin/time -f '%e' curl` — GNU time isn't installed
+    // on this box and the elapsed figure was never asserted)
+    case2 = "curl -s '"
     case2 = string.concat(case2, rest)
     case2 = string.concat(case2, "/await-change?since=3&timeout=2' > ")
     case2 = string.concat(case2, case2_file)
@@ -84,7 +87,7 @@ main() {
     case3 = string.concat(case3, " add NEWF >/dev/null && ")
     case3 = string.concat(case3, avn_bin)
     case3 = string.concat(case3, " commit --author await --log 'await probe' >/dev/null ) & ")
-    case3 = string.concat(case3, "/usr/bin/time -f '%e' curl -s '")
+    case3 = string.concat(case3, "curl -s '")
     case3 = string.concat(case3, rest)
     case3 = string.concat(case3, "/await-change?since=3&timeout=10' > ")
     case3 = string.concat(case3, case3_file)
@@ -96,36 +99,36 @@ main() {
     cat_c2 = string.concat("cat ", case2_file)
     cat_c3 = string.concat("cat ", case3_file)
 
-    aeocha.describe(fw, "avnserver /await-change long-poll endpoint") {
+    spec.describe(fw, "avnserver /await-change long-poll endpoint") {
 
-        aeocha.it("prep — checkout completed") callback {
-            aeocha.expect_exit(fw, prep_st, 0, "checkout exit 0")
+        spec.it("prep — checkout completed") callback {
+            testing.expect_exit(prep_st, 0, "checkout exit 0")
         }
 
-        aeocha.it("since<HEAD → returns immediately with moved=1") callback {
+        spec.it("since<HEAD → returns immediately with moved=1") callback {
             out, _, _ = sh(cat_c1)
-            aeocha.expect_stdout_contains(fw, out, "\"rev\":3",
+            testing.expect_stdout_contains(out, "\"rev\":3",
                 "rev=3 (seed HEAD)")
-            aeocha.expect_stdout_contains(fw, out, "\"moved\":1",
+            testing.expect_stdout_contains(out, "\"moved\":1",
                 "moved=1 (immediate)")
         }
 
-        aeocha.it("since==HEAD, no commit → moved=0 after timeout") callback {
+        spec.it("since==HEAD, no commit → moved=0 after timeout") callback {
             out, _, _ = sh(cat_c2)
-            aeocha.expect_stdout_contains(fw, out, "\"moved\":0",
+            testing.expect_stdout_contains(out, "\"moved\":0",
                 "moved=0 (timeout fired)")
-            aeocha.expect_stdout_contains(fw, out, "\"rev\":3",
+            testing.expect_stdout_contains(out, "\"rev\":3",
                 "rev still 3 (unchanged)")
         }
 
-        aeocha.it("commit during long-poll → moved=1 with new rev") callback {
+        spec.it("commit during long-poll → moved=1 with new rev") callback {
             out, _, _ = sh(cat_c3)
-            aeocha.expect_stdout_contains(fw, out, "\"moved\":1",
+            testing.expect_stdout_contains(out, "\"moved\":1",
                 "moved=1 — woke up on commit")
-            aeocha.expect_stdout_contains(fw, out, "\"rev\":4",
+            testing.expect_stdout_contains(out, "\"rev\":4",
                 "rev advanced to 4")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

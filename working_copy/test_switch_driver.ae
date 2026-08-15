@@ -13,7 +13,8 @@
 // (aeb also exports $TEST_SW_PRIMARY_PATH / $TEST_SW_SECONDARY_PATH
 //  for the seeded directories; this driver doesn't currently use them.)
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -34,7 +35,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port1   = os_getenv("TEST_SW_PRIMARY_PORT")
     port2   = os_getenv("TEST_SW_SECONDARY_PORT")
@@ -105,44 +106,44 @@ main() {
     cmd2b = string.concat("cat ", wc)
     cmd2b = string.concat(cmd2b, "/README")
 
-    aeocha.describe(fw, "avn switch — multi-server multi-fixture") {
+    spec.describe(fw, "avn switch — multi-server multi-fixture") {
 
-        aeocha.it("setup: secondary repo is differentiated") callback {
-            aeocha.expect_exit(fw, setup_st, 0,
+        spec.it("setup: secondary repo is differentiated") callback {
+            testing.expect_exit(setup_st, 0,
                 "secondary repo setup commit ok")
         }
 
-        aeocha.it("clean switch: WC tracks new branch's content") callback {
+        spec.it("clean switch: WC tracks new branch's content") callback {
             out, status, err = sh(cmd1)
-            aeocha.expect_no_spawn_error(fw, err, "spawn ok")
-            aeocha.expect_exit(fw, status, 0, "switch+cat exit 0")
-            aeocha.expect_stdout_contains(fw, out, "feature-x content",
+            testing.expect_no_spawn_error(err, "spawn ok")
+            testing.expect_exit(status, 0, "switch+cat exit 0")
+            testing.expect_stdout_contains(out, "feature-x content",
                 "switched README has secondary content")
         }
 
-        aeocha.it("clean switch: subsequent update reaches new server") callback {
+        spec.it("clean switch: subsequent update reaches new server") callback {
             out, status, err = sh(cmd1b)
-            aeocha.expect_exit(fw, status, 0, "update after switch exit 0")
-            aeocha.expect_stdout_contains(fw, out, "At revision",
+            testing.expect_exit(status, 0, "update after switch exit 0")
+            testing.expect_stdout_contains(out, "At revision",
                 "update announces a revision")
         }
 
-        aeocha.it("non-overlapping local edit survives switch") callback {
+        spec.it("non-overlapping local edit survives switch") callback {
             out, status, err = sh(cmd2)
-            aeocha.expect_exit(fw, status, 0, "switch+cat src/main.c exit 0")
-            aeocha.expect_stdout_contains(fw, out, "my local change",
+            testing.expect_exit(status, 0, "switch+cat src/main.c exit 0")
+            testing.expect_stdout_contains(out, "my local change",
                 "local-only edit preserved")
         }
 
-        aeocha.it("non-overlapping switch: README pulled from secondary") callback {
+        spec.it("non-overlapping switch: README pulled from secondary") callback {
             // After Case 2's switch, README in WC should now have
             // secondary's content. (WC from previous it() persists.)
             out, status, err = sh(cmd2b)
-            aeocha.expect_exit(fw, status, 0, "cat README exit 0")
-            aeocha.expect_stdout_contains(fw, out, "feature-x content",
+            testing.expect_exit(status, 0, "cat README exit 0")
+            testing.expect_stdout_contains(out, "feature-x content",
                 "switched README has secondary content")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

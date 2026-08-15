@@ -4,7 +4,8 @@
 // Aether driver for avn revert + avn diff.
 // Round 242. Migrated from working_copy/test_revert_diff.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_REVERT_DIFF_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -93,97 +94,97 @@ main() {
     revert_all    = string.concat(revert_all, wc)
     revert_all    = string.concat(revert_all, "/NEWFILE")
 
-    aeocha.describe(fw, "avn revert + avn diff") {
+    spec.describe(fw, "avn revert + avn diff") {
 
-        aeocha.it("prep: checkout exit 0") callback {
-            aeocha.expect_exit(fw, prep_st_, 0, "checkout exit 0")
+        spec.it("prep: checkout exit 0") callback {
+            testing.expect_exit(prep_st_, 0, "checkout exit 0")
         }
 
-        aeocha.it("revert restores edited file") callback {
+        spec.it("revert restores edited file") callback {
             sh(edit_readme)
             out, status, _ = sh(revert_readme)
-            aeocha.expect_exit(fw, status, 0, "revert exit 0")
-            aeocha.expect_stdout_contains(fw, out, "Reverted 'README'",
+            testing.expect_exit(status, 0, "revert exit 0")
+            testing.expect_stdout_contains(out, "Reverted 'README'",
                 "revert announces Reverted")
             r2, _, _ = sh(cat_readme)
-            aeocha.expect_stdout_contains(fw, r2, "Hello",
+            testing.expect_stdout_contains(r2, "Hello",
                 "README pristine restored")
             r3, _, _ = sh(status_cmd)
-            aeocha.assert_str_eq(fw, r3, "", "status clean after revert")
+            spec.assert_str_eq(r3, "", "status clean after revert")
         }
 
-        aeocha.it("revert of avn-added file drops row, keeps file") callback {
+        spec.it("revert of avn-added file drops row, keeps file") callback {
             sh(add_draft)
             out, status, _ = sh(revert_draft)
-            aeocha.expect_exit(fw, status, 0, "revert added exit 0")
-            aeocha.expect_stdout_contains(fw, out, "Reverted 'DRAFT'",
+            testing.expect_exit(status, 0, "revert added exit 0")
+            testing.expect_stdout_contains(out, "Reverted 'DRAFT'",
                 "revert announces Reverted DRAFT")
             r1, _, _ = sh(count_draft)
-            aeocha.expect_stdout_contains(fw, r1, "0",
+            testing.expect_stdout_contains(r1, "0",
                 "wc.db has no DRAFT row")
             r2, _, _ = sh(cat_draft)
-            aeocha.expect_stdout_contains(fw, r2, "drafty",
+            testing.expect_stdout_contains(r2, "drafty",
                 "DRAFT still on disk")
             sh(rm_draft)
         }
 
-        aeocha.it("revert of svn-rm'd file restores disk + state") callback {
+        spec.it("revert of svn-rm'd file restores disk + state") callback {
             sh(rm_main)
             r1, _, _ = sh(test_main_gone)
-            aeocha.expect_stdout_contains(fw, r1, "absent",
+            testing.expect_stdout_contains(r1, "absent",
                 "src/main.c gone after avn rm")
             out, status, _ = sh(revert_main)
-            aeocha.expect_exit(fw, status, 0, "revert exit 0")
-            aeocha.expect_stdout_contains(fw, out, "Reverted 'src/main.c'",
+            testing.expect_exit(status, 0, "revert exit 0")
+            testing.expect_stdout_contains(out, "Reverted 'src/main.c'",
                 "revert announces Reverted src/main.c")
             r2, _, _ = sh(cat_main)
-            aeocha.expect_stdout_contains(fw, r2, "int main() { return 42; }",
+            testing.expect_stdout_contains(r2, "int main() { return 42; }",
                 "src/main.c content restored")
         }
 
-        aeocha.it("revert of untracked path fails nonzero") callback {
+        spec.it("revert of untracked path fails nonzero") callback {
             _, status, _ = sh(revert_unknown)
-            aeocha.assert_not_eq(fw, status, 0,
+            spec.assert_not_eq(status, 0,
                 "revert of unknown should fail")
         }
 
-        aeocha.it("clean WC → diff is empty") callback {
+        spec.it("clean WC → diff is empty") callback {
             out, _, _ = sh(diff_cmd)
-            aeocha.assert_str_eq(fw, out, "", "diff empty on clean WC")
+            spec.assert_str_eq(out, "", "diff empty on clean WC")
         }
 
-        aeocha.it("edit produces unified diff with Index + +line") callback {
+        spec.it("edit produces unified diff with Index + +line") callback {
             sh(append_readme)
             out, _, _ = sh(diff_cmd)
-            aeocha.expect_stdout_contains(fw, out, "Index: README",
+            testing.expect_stdout_contains(out, "Index: README",
                 "diff has Index: README header")
-            aeocha.expect_stdout_contains(fw, out, "+now I am new",
+            testing.expect_stdout_contains(out, "+now I am new",
                 "diff shows the addition")
         }
 
-        aeocha.it("diff PATH has Index header") callback {
+        spec.it("diff PATH has Index header") callback {
             out, _, _ = sh(diff_readme)
-            aeocha.expect_stdout_contains(fw, out, "Index: README",
+            testing.expect_stdout_contains(out, "Index: README",
                 "diff README has header")
         }
 
-        aeocha.it("avn-added file appears in diff with body") callback {
+        spec.it("avn-added file appears in diff with body") callback {
             sh(add_newfile)
             out, _, _ = sh(diff_cmd)
-            aeocha.expect_stdout_contains(fw, out, "Index: NEWFILE",
+            testing.expect_stdout_contains(out, "Index: NEWFILE",
                 "diff lists added NEWFILE")
-            aeocha.expect_stdout_contains(fw, out, "+new thing",
+            testing.expect_stdout_contains(out, "+new thing",
                 "diff shows added body")
         }
 
-        aeocha.it("revert + rm cleans WC fully") callback {
+        spec.it("revert + rm cleans WC fully") callback {
             sh(revert_all)
             r1, _, _ = sh(status_cmd)
-            aeocha.assert_str_eq(fw, r1, "", "status fully clean")
+            spec.assert_str_eq(r1, "", "status fully clean")
             r2, _, _ = sh(diff_cmd)
-            aeocha.assert_str_eq(fw, r2, "", "diff fully clean")
+            spec.assert_str_eq(r2, "", "diff fully clean")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

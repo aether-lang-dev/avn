@@ -4,7 +4,8 @@
 // Aether driver for avn blame / annotate / praise.
 // Round 248. Migrated from avn/test_blame.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port    = os_getenv("TEST_BLAME_PORT")
     url     = string.concat("http://127.0.0.1:", string.concat(port, "/demo"))
@@ -115,99 +116,99 @@ main() {
     praise_1   = string.concat(praise_1, url)
     praise_1   = string.concat(praise_1, " file.txt | sed -n '1p'")
 
-    aeocha.describe(fw, "avn blame / annotate / praise") {
+    spec.describe(fw, "avn blame / annotate / praise") {
 
-        aeocha.it("setup: r4..r7 history committed") callback {
-            aeocha.expect_exit(fw, setup_st, 0, "setup exit 0")
+        spec.it("setup: r4..r7 history committed") callback {
+            testing.expect_exit(setup_st, 0, "setup exit 0")
         }
 
         // (A/B/C/D) HEAD blame line-by-line
-        aeocha.it("HEAD line 1: r4 alice line1") callback {
+        spec.it("HEAD line 1: r4 alice line1") callback {
             out, _, _ = sh(blame1)
-            aeocha.expect_stdout_contains(fw, out, "4 alice line1",
+            testing.expect_stdout_contains(out, "4 alice line1",
                 "r4 attribution for line1")
         }
 
-        aeocha.it("HEAD line 2: r7 dave MIDDLE") callback {
+        spec.it("HEAD line 2: r7 dave MIDDLE") callback {
             out, _, _ = sh(blame2)
-            aeocha.expect_stdout_contains(fw, out, "7 dave MIDDLE",
+            testing.expect_stdout_contains(out, "7 dave MIDDLE",
                 "r7 attribution for MIDDLE")
         }
 
-        aeocha.it("HEAD line 3: r5 bob EDITED") callback {
+        spec.it("HEAD line 3: r5 bob EDITED") callback {
             out, _, _ = sh(blame3)
-            aeocha.expect_stdout_contains(fw, out, "5 bob EDITED",
+            testing.expect_stdout_contains(out, "5 bob EDITED",
                 "r5 attribution for EDITED")
         }
 
-        aeocha.it("HEAD line 4: r4 alice line3 (survived)") callback {
+        spec.it("HEAD line 4: r4 alice line3 (survived)") callback {
             out, _, _ = sh(blame4)
-            aeocha.expect_stdout_contains(fw, out, "4 alice line3",
+            testing.expect_stdout_contains(out, "4 alice line3",
                 "r4 attribution for line3")
         }
 
-        aeocha.it("HEAD line 5: r6 carol ADDED") callback {
+        spec.it("HEAD line 5: r6 carol ADDED") callback {
             out, _, _ = sh(blame5)
-            aeocha.expect_stdout_contains(fw, out, "6 carol ADDED",
+            testing.expect_stdout_contains(out, "6 carol ADDED",
                 "r6 attribution for ADDED")
         }
 
         // (E) --rev 5
-        aeocha.it("--rev 5 line 1: r4 alice line1") callback {
+        spec.it("--rev 5 line 1: r4 alice line1") callback {
             out, _, _ = sh(blame_r5_1)
-            aeocha.expect_stdout_contains(fw, out, "4 alice line1",
+            testing.expect_stdout_contains(out, "4 alice line1",
                 "r4 attribution at r5")
         }
 
-        aeocha.it("--rev 5 line 2: r5 bob EDITED") callback {
+        spec.it("--rev 5 line 2: r5 bob EDITED") callback {
             out, _, _ = sh(blame_r5_2)
-            aeocha.expect_stdout_contains(fw, out, "5 bob EDITED",
+            testing.expect_stdout_contains(out, "5 bob EDITED",
                 "r5 attribution at r5")
         }
 
-        aeocha.it("--rev 5 line 3: r4 alice line3") callback {
+        spec.it("--rev 5 line 3: r4 alice line3") callback {
             out, _, _ = sh(blame_r5_3)
-            aeocha.expect_stdout_contains(fw, out, "4 alice line3",
+            testing.expect_stdout_contains(out, "4 alice line3",
                 "r4 attribution at r5")
         }
 
-        aeocha.it("--rev 5 has exactly 3 lines") callback {
+        spec.it("--rev 5 has exactly 3 lines") callback {
             out, _, _ = sh(blame_r5_count)
-            aeocha.expect_stdout_contains(fw, out, "3",
+            testing.expect_stdout_contains(out, "3",
                 "wc -l reports 3")
         }
 
         // (F) ACL denied
-        aeocha.it("ACL denial: super sets -*+super on /secret") callback {
+        spec.it("ACL denial: super sets -*+super on /secret") callback {
             _, st, _ = sh(acl_setup)
-            aeocha.expect_exit(fw, st, 0, "acl_setup exit 0")
+            testing.expect_exit(st, 0, "acl_setup exit 0")
         }
 
-        aeocha.it("denied user sees no content (top secret count = 0)") callback {
+        spec.it("denied user sees no content (top secret count = 0)") callback {
             out, _, _ = sh(blame_denied)
-            aeocha.expect_stdout_contains(fw, out, "0",
+            testing.expect_stdout_contains(out, "0",
                 "denied stdout has no 'top secret'")
         }
 
-        aeocha.it("super user sees content (top secret count = 1)") callback {
+        spec.it("super user sees content (top secret count = 1)") callback {
             out, _, _ = sh(blame_super)
-            aeocha.expect_stdout_contains(fw, out, "1",
+            testing.expect_stdout_contains(out, "1",
                 "super stdout has 'top secret'")
         }
 
         // (G) aliases
-        aeocha.it("annotate alias yields the same line 1") callback {
+        spec.it("annotate alias yields the same line 1") callback {
             out, _, _ = sh(annotate_1)
-            aeocha.expect_stdout_contains(fw, out, "4 alice line1",
+            testing.expect_stdout_contains(out, "4 alice line1",
                 "annotate = blame")
         }
 
-        aeocha.it("praise alias yields the same line 1") callback {
+        spec.it("praise alias yields the same line 1") callback {
             out, _, _ = sh(praise_1)
-            aeocha.expect_stdout_contains(fw, out, "4 alice line1",
+            testing.expect_stdout_contains(out, "4 alice line1",
                 "praise = blame")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }

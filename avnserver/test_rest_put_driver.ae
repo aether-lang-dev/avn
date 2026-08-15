@@ -4,7 +4,8 @@
 // Aether driver for REST PUT/DELETE on /repos/<r>/path/<p>.
 // Round 257. Migrated from avnserver/test_rest_put.sh.
 
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 import std.os (os_getenv)
 import std.string
@@ -24,7 +25,7 @@ sh(cmd: string) -> {
 }
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os_getenv("AVN_BIN")
     port = os_getenv("TEST_PUT_PORT")
     base = string.concat("http://127.0.0.1:", string.concat(port, "/repos/demo"))
@@ -160,114 +161,114 @@ main() {
     put_lzf_no_len = string.concat(put_lzf_no_len, "/path/newfile_lzf.txt'")
     cat_lzf_resp = "cat /tmp/put_resp"
 
-    aeocha.describe(fw, "REST PUT/DELETE on /repos/<r>/path/<p>") {
+    spec.describe(fw, "REST PUT/DELETE on /repos/<r>/path/<p>") {
 
-        aeocha.it("setup: write helpers") callback {
+        spec.it("setup: write helpers") callback {
             _, st, _ = sh(write_helpers)
-            aeocha.expect_exit(fw, st, 0, "helpers exit 0")
+            testing.expect_exit(st, 0, "helpers exit 0")
         }
 
         // (A)
-        aeocha.it("(A) GET path/src/main.c returns 'return 42'") callback {
+        spec.it("(A) GET path/src/main.c returns 'return 42'") callback {
             out, _, _ = sh(get_main)
-            aeocha.expect_stdout_contains(fw, out, "return 42",
+            testing.expect_stdout_contains(out, "return 42",
                 "current content")
         }
 
         // (B)
-        aeocha.it("(B) PUT with correct based-on returns 201 + rev") callback {
+        spec.it("(B) PUT with correct based-on returns 201 + rev") callback {
             out, _, _ = sh(put_correct)
-            aeocha.expect_stdout_contains(fw, out, "201", "201")
+            testing.expect_stdout_contains(out, "201", "201")
             r2, _, _ = sh(grep_rev_in_resp)
-            aeocha.expect_stdout_contains(fw, r2, "1", "response had rev")
+            testing.expect_stdout_contains(r2, "1", "response had rev")
             r3, _, _ = sh(get_main_after)
-            aeocha.expect_stdout_contains(fw, r3, "updated content",
+            testing.expect_stdout_contains(r3, "updated content",
                 "content round-trip")
         }
 
         // (C)
-        aeocha.it("(C) PUT stale based-on → 409 + Current-Hash header") callback {
+        spec.it("(C) PUT stale based-on → 409 + Current-Hash header") callback {
             out, _, _ = sh(put_stale)
-            aeocha.expect_stdout_contains(fw, out, "409", "409")
+            testing.expect_stdout_contains(out, "409", "409")
             r2, _, _ = sh(grep_curr_hash)
-            aeocha.expect_stdout_contains(fw, r2, "1",
+            testing.expect_stdout_contains(r2, "1",
                 "X-Svnae-Current-Hash header present")
         }
 
         // (D)
-        aeocha.it("(D) PUT new file (no based-on) → 201") callback {
+        spec.it("(D) PUT new file (no based-on) → 201") callback {
             out, _, _ = sh(put_new)
-            aeocha.expect_stdout_contains(fw, out, "201", "201")
+            testing.expect_stdout_contains(out, "201", "201")
             r2, _, _ = sh(get_newfile)
-            aeocha.expect_stdout_contains(fw, r2, "brand new",
+            testing.expect_stdout_contains(r2, "brand new",
                 "new file content")
         }
 
         // (E)
-        aeocha.it("(E) PUT existing file w/o based-on → 409") callback {
+        spec.it("(E) PUT existing file w/o based-on → 409") callback {
             out, _, _ = sh(put_exists_no_hdr)
-            aeocha.expect_stdout_contains(fw, out, "409", "409")
+            testing.expect_stdout_contains(out, "409", "409")
         }
 
         // (F)
-        aeocha.it("(F) DELETE with correct based-on → 200, file gone") callback {
+        spec.it("(F) DELETE with correct based-on → 200, file gone") callback {
             out, _, _ = sh(delete_ok)
-            aeocha.expect_stdout_contains(fw, out, "200", "200")
+            testing.expect_stdout_contains(out, "200", "200")
             r2, _, _ = sh(get_deleted)
-            aeocha.expect_stdout_contains(fw, r2, "404", "404 after delete")
+            testing.expect_stdout_contains(r2, "404", "404 after delete")
         }
 
         // (G)
-        aeocha.it("(G) DELETE wrong-sha → 409") callback {
+        spec.it("(G) DELETE wrong-sha → 409") callback {
             out, _, _ = sh(delete_wrong)
-            aeocha.expect_stdout_contains(fw, out, "409", "409")
+            testing.expect_stdout_contains(out, "409", "409")
         }
 
         // (H)
-        aeocha.it("(H) DELETE absent path → 404") callback {
+        spec.it("(H) DELETE absent path → 404") callback {
             out, _, _ = sh(delete_absent)
-            aeocha.expect_stdout_contains(fw, out, "404", "404")
+            testing.expect_stdout_contains(out, "404", "404")
         }
 
         // (I)
-        aeocha.it("(I) write-ACL: bob PUT denied, alice PUT ok") callback {
+        spec.it("(I) write-ACL: bob PUT denied, alice PUT ok") callback {
             _, st, _ = sh(acl_set)
-            aeocha.expect_exit(fw, st, 0, "acl set exit 0")
+            testing.expect_exit(st, 0, "acl set exit 0")
             r1, _, _ = sh(bob_put)
-            aeocha.expect_stdout_contains(fw, r1, "403", "bob 403")
+            testing.expect_stdout_contains(r1, "403", "bob 403")
             r2, _, _ = sh(alice_put)
-            aeocha.expect_stdout_contains(fw, r2, "201", "alice 201")
+            testing.expect_stdout_contains(r2, "201", "alice 201")
         }
 
         // (J)
-        aeocha.it("(J) Author defaults to X-Svnae-User") callback {
+        spec.it("(J) Author defaults to X-Svnae-User") callback {
             sh(alice_put_round2)
             check_alice = "out=$(curl -s "
             check_alice = string.concat(check_alice, base)
             check_alice = string.concat(check_alice, "/log | grep -c '\"author\":\"alice\"' || true); [ \"$out\" -gt 0 ] && echo nonzero || echo zero")
             r2, _, _ = sh(check_alice)
-            aeocha.expect_stdout_contains(fw, r2, "nonzero",
+            testing.expect_stdout_contains(r2, "nonzero",
                 "alice authored entries")
         }
 
         // (K)
-        aeocha.it("(K) curl -T scripted upload pattern") callback {
+        spec.it("(K) curl -T scripted upload pattern") callback {
             out, _, _ = sh(curl_t_put)
-            aeocha.expect_stdout_contains(fw, out, "201", "201")
+            testing.expect_stdout_contains(out, "201", "201")
             r2, _, _ = sh(get_after_t)
-            aeocha.expect_stdout_contains(fw, r2, "scripted",
+            testing.expect_stdout_contains(r2, "scripted",
                 "uploaded content visible")
         }
 
-        aeocha.it("(L) PUT x-lzf without X-Avn-Raw-Length → 400") callback {
+        spec.it("(L) PUT x-lzf without X-Avn-Raw-Length → 400") callback {
             out, _, _ = sh(put_lzf_no_len)
-            aeocha.expect_stdout_contains(fw, out, "400",
+            testing.expect_stdout_contains(out, "400",
                 "x-lzf PUT missing raw-length rejected with 400")
             body, _, _ = sh(cat_lzf_resp)
-            aeocha.expect_stdout_contains(fw, body, "X-Avn-Raw-Length",
+            testing.expect_stdout_contains(body, "X-Avn-Raw-Length",
                 "error body names the missing header")
         }
     }
 
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }
