@@ -1,21 +1,13 @@
 # TODO
 
-> **⚠ OPEN UPSTREAM ASK (2026-08-15) — `aether_lib_meta` multiple
-> definition under the multi-TU link.** aeb 009c830 dropped
-> `-Wl,--allow-multiple-definition` (aether 0.539's multi-TU model
-> makes imported clones `static`), but every `aetherc --emit=lib`
-> TU still exports the `aether_lib_meta()` reflection catalog, so
-> any target linking ≥2 regen'd modules fails with
-> "multiple definition of `aether_lib_meta`". Upstream's
-> multi-TU regression test uses plain (non-lib) emission, so it
-> doesn't see this. Local workaround: the 12 multi-regen
-> `.build*.ae`/`.tests-*.ae` configs re-add the flag via
-> `link_flag("-Wl,--allow-multiple-definition")` (Linux-only repo,
-> so the macOS objection doesn't bite). Proper fix belongs
-> upstream: emit the catalog weak/static under lib emission, or
-> give aeb a per-TU catalog rename. Filed as **aether#1590**
-> (2026-08-15); the aeb sibling is doing the aeb-side half. Drop
-> the 12 flags when either lands.
+> **✅ RESOLVED (2026-08-15, same day) — `aether_lib_meta` multiple
+> definition under the multi-TU link.** Filed as **aether#1590**;
+> fixed upstream in **0.541.0** (`fix/emit-lib-meta-weak`, PR
+> #1591): `--emit=lib` now emits the reflection catalog weak, so
+> N lib TUs link with no dup-symbol escape hatch. aeb raised
+> AETHER_PIN/FETCH to 0.541.0 (b93feba). The 12
+> `link_flag("-Wl,--allow-multiple-definition")` workarounds are
+> removed; avn's toolchain floor is now **0.541.0**.
 
 Outstanding work on the avn port. Prioritised by leverage.
 Tests are 32/32 green at HEAD (bash integration suite) plus 8/8

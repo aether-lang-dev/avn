@@ -58,7 +58,7 @@ diverge freely on plumbing where doing so paid off.
 ## Companion repos
 
 - **Aether language**: `~/scm/aether/`. Toolchain (`ae`, `aetherc`)
-  installed at `~/.local/bin/` (needs ≥ 0.539.0 — see test-framework
+  installed at `~/.local/bin/` (needs ≥ 0.541.0 — see test-framework
   note below; refresh with `make install PREFIX=$HOME/.local` from
   `~/scm/aether/`). New language features land upstream; check
   `~/scm/aether/CHANGELOG.md` `[current]` when Paul mentions one.
@@ -116,7 +116,7 @@ helpers from `tests/lib.sh`: `tlib_check`, `tlib_summary`,
 ### Adding a new Aether-native unit test (std.spec)
 
 Untrodden in this repo — we haven't done this yet. `import std.spec`
-(ships with the toolchain, ≥ 0.539). Model: `fw = spec.init()`, then
+(ships with the toolchain, ≥ 0.539; repo floor 0.541). Model: `fw = spec.init()`, then
 `spec.describe(fw, ...)`/`spec.it(...)` blocks with
 `spec.assert_eq`/`spec.assert_str_eq` (no `fw` arg on matchers).
 Wire it via `aether.program_test(b)` in a `.tests-<X>.ae`.
@@ -226,7 +226,7 @@ repo creation and server lifecycle inline. Don't migrate them.
   need `import std.os (os_getenv)` and call them unqualified.
   Compile error reads "Undefined function 'os.os_getenv'."
 - **Test-module toolchain floor.** `std.spec`, `std.os.testing` and
-  `std.http.client.httptest` need Aether ≥ 0.539.0. A stale
+  `std.http.client.httptest` need Aether ≥ 0.539.0 (and the repo floors at 0.541.0 — weak aether_lib_meta for the multi-TU link, aether#1590). A stale
   `~/.local/bin/ae` shadows a newer `/usr/local/bin/ae` on PATH and
   fails with `Undefined variable 'retry_budget_ns'`-style errors
   inside the std modules. Check `ae --version`; refresh the user
