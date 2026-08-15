@@ -1468,48 +1468,42 @@ repo_secondary_hashes_joined(repo: string) -> string {
 // ---- C bridge for repo_storage's back-references -------------------
 //
 // repo_storage reaches these seven functions via `extern` (a real
-// import would cycle: client -> repo_storage). The bridges are
-// @c_callback so the C symbol survives aetherc's collide-rename
-// (repo_storage's extern decls land in this TU transitively), and
-// they are deliberately functions NO Aether code imports or calls:
-// an @c_callback function keeps external linkage in every TU that
-// clones it, so annotating the real (widely-imported) functions
-// duplicated their alias stubs across TUs (avnadmin's entry +
-// module lib TUs both exported repos_repos_* — dup-symbol link
-// failure once the --allow-multiple-definition hatch was retired).
+// import would cycle: repos -> repo_storage runs the other way).
+// The bridges rely on plain linkage: client no longer imports
+// repo_storage, so repo_storage's `extern cb_*` decls never land in
+// THIS TU and the bridges emit unprefixed + external here. In TUs
+// that flatten BOTH modules (avnserver, avnadmin) the cloned bridge
+// collides with the extern decl and is collision-renamed to a
+// static ae_cb_* clone, while the extern resolves to this TU's
+// export — exactly the #1366/#1598 semantic. No @c_callback: that
+// annotation forces external linkage in every cloning TU and
+// caused dup-symbol link failures (avnadmin, aether 0.541-0.543).
 
-@c_callback
 cb_repos_head_rev(repo: string) -> int {
     return repos_head_rev(repo)
 }
 
-@c_callback
 cb_repos_rev_field(repo: string, rev: int, key: string) -> string {
     return repos_rev_field(repo, rev, key)
 }
 
-@c_callback
 cb_repos_rev_blob_sha(repo: string, rev: int) -> string {
     return repos_rev_blob_sha(repo, rev)
 }
 
-@c_callback
 cb_repos_inherit_rev_field(repo: string, prev: int, key: string,
                                 override: string) -> string {
     return repos_inherit_rev_field(repo, prev, key, override)
 }
 
-@c_callback
 cb_repos_cat(repo: string, rev: int, path: string) -> string {
     return repos_cat(repo, rev, path)
 }
 
-@c_callback
 cb_repo_primary_hash(repo: string) -> string {
     return repo_primary_hash(repo)
 }
 
-@c_callback
 cb_repo_secondary_hashes_joined(repo: string) -> string {
     return repo_secondary_hashes_joined(repo)
 }

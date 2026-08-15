@@ -3295,7 +3295,7 @@ props_handle(req: ptr, res: ptr, repo: string, rev: int,
 
 
 info_json(repo: string, name: string, head: int, hash_algo: string) -> string {
-    branches_dir = repo_storage.path_join_rel(repo, "branches")
+    branches_dir = util.path_join_rel(repo, "branches")
     head_sha = ""
     if head > 0 { head_sha = repos.repos_rev_blob_sha(repo, head) }
     out = info_prelude_json(head, head_sha, name, hash_algo)
@@ -3332,8 +3332,8 @@ info_json(repo: string, name: string, head: int, hash_algo: string) -> string {
             // Snapshot — path_join_rel allocs, but
             // io_listdir_name returns into the list's buffer.
             nm = string.copy(nm)
-            spec_path = repo_storage.path_join_rel(branches_dir, nm)
-            spec_path = repo_storage.path_join_rel(spec_path, "spec")
+            spec_path = util.path_join_rel(branches_dir, nm)
+            spec_path = util.path_join_rel(spec_path, "spec")
 
             if first == 0 { out = string.concat(out, ",") }
             first = 0
@@ -3359,7 +3359,7 @@ info_json(repo: string, name: string, head: int, hash_algo: string) -> string {
         util.io_listdir_free(d2)
     }
     // If main wasn't already listed (no on-disk dir), emit [] for it.
-    main_spec = repo_storage.path_join_rel(branches_dir, "main")
+    main_spec = util.path_join_rel(branches_dir, "main")
     if util.io_exists(main_spec) == 0 {
         if first == 0 { out = string.concat(out, ",") }
         out = string.concat(out, "\"main\":[]")
@@ -3776,7 +3776,7 @@ list_build(repo: string, rev: int, user: string, is_super: int,
         // Snapshot — we're going to concat and reuse across loop.
         sha = string.copy(sha)
         name = string.copy(name)
-        child_path = repo_storage.path_join_rel(dir_path, name)
+        child_path = util.path_join_rel(dir_path, name)
 
         allowed = is_super
         if allowed == 0 {
@@ -4123,7 +4123,7 @@ redacted_dir_sha(repo: string, rev: int, user: string,
         // reuse shared buffers.
         sha = string.copy(sha)
         name = string.copy(name)
-        child_path = repo_storage.path_join_rel(prefix, name)
+        child_path = util.path_join_rel(prefix, name)
 
         allowed = acl_allows_mode(repo, rev, user, child_path, 0)
         if allowed == 1 {

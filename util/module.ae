@@ -28,7 +28,7 @@
 // inputs may carry embedded NULs — we must not strlen them.
 
 exports (
-    concat, slice, slice_bin, pack_le32,
+    concat, slice, slice_bin, pack_le32, path_join_rel,
     int_vec_new, int_vec_count, int_vec_get, int_vec_set, int_vec_add, int_vec_free,
     io_write_atomic, io_write_header_and_body, io_mkdir_p,
     io_read_file, io_file_size,
@@ -580,4 +580,15 @@ error_free(err: ptr) {
         p = nxt
     }
     return
+}
+
+// Join a repo-relative prefix and a name with "/". Lived in
+// repo_storage until the client -> repo_storage import existed only
+// for this helper; moving it here cut that edge (and with it the
+// repos-extern-bridge @c_callback machinery's multi-TU collisions).
+path_join_rel(prefix: string, name: string) -> string {
+    if string.length(prefix) == 0 { return name }
+    if string.length(name) == 0 { return prefix }
+    out = string.concat(prefix, "/")
+    return string.concat(out, name)
 }
