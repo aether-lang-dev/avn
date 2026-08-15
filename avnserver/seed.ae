@@ -32,14 +32,31 @@ extern aether_args_get(index: int) -> string
 
 
 extern dir_exists(path: string) -> int
+extern list_new() -> ptr
+extern list_add_raw(list: ptr, item: ptr) -> int
 
 
 import contrib.sqlite
 import util
 import repo_storage
 
+// Wipe a stale repo dir so re-seeding is idempotent. aeb's fixture
+// lifecycle doesn't guarantee the seed path was cleaned from a prior
+// (possibly failed) run; without this, revisions accumulate across
+// runs and head-rev assertions drift (seen as await-change reporting
+// rev 13 on a "3-rev" fixture).
+wipe_(path: string) -> int {
+    argv = list_new()
+    list_add_raw(argv, "-rf")
+    list_add_raw(argv, path)
+    _out, st, _err = os.run_capture("/bin/rm", argv, null)
+    return st
+}
+
 fsfs_init(path: string) {
-    if dir_exists(path) == 1 { return 1 }
+    if dir_exists(path) == 1 {
+        if wipe_(path) != 0 { return 1 }
+    }
     merr = fs.mkdir_p(path)
     if string.length(merr) != 0 { return 10 }
     merr = fs.mkdir_p("${path}/reps")
@@ -50,8 +67,15 @@ fsfs_init(path: string) {
     if rc != 0 { return rc }
     db, oerr = sqlite.open("${path}/rep-cache.db")
     if string.length(oerr) > 0 { return 3 }
+    // WAL to match avnadmin's admin_db_init_schema — without it,
+    // readers hitting rep-cache.db during a concurrent commit get
+    // SQLITE_BUSY, which rep_cache_lookup_uncompressed reports as
+    // "not found". Symptom: /rev/N/paths transiently 404s the
+    // instant an await-change long-poll wakes (avnsync fast-path
+    // pulled 0 changes). Only seeded repos had the delete-mode
+    // journal; avnadmin-created repos were already WAL.
     err = sqlite.exec(db,
-        "CREATE TABLE rep_cache (hash TEXT PRIMARY KEY, rel_path TEXT NOT NULL, uncompressed_size INT NOT NULL, storage INT NOT NULL)")
+        "PRAGMA journal_mode=WAL;CREATE TABLE rep_cache (hash TEXT PRIMARY KEY, rel_path TEXT NOT NULL, uncompressed_size INT NOT NULL, storage INT NOT NULL)")
     sqlite.close(db)
     if string.length(err) > 0 { return 4 }
     empty_sha = repo_storage.rep_write_blob(path, "", 0)
