@@ -292,7 +292,6 @@ extern rep_read_blob(repo: string, sha1_hex: string) -> string
 
 const KIND_FILE = 102   // 'f'
 
-@c_callback
 repos_cat(repo: string, rev: int, path: string) -> string {
     root = repos_rev_field(repo, rev, "root")
     if string.length(root) == 0 { return "" }
@@ -1321,13 +1320,6 @@ repos_rtrim_ws(s: string) -> string {
 // Parse is inlined: the tuple-returning helper form tripped a
 // codegen issue in Aether 0.84 when called from an exported
 // function.
-// @c_callback: repo_storage back-references this via `extern`
-// (import would cycle: client -> repo_storage). That extern decl
-// reaches THIS TU transitively, and aether >= 0.539 renames a
-// function colliding with a same-TU extern to ae_<name> — orphaning
-// the extern at link time. The annotation pins the unprefixed C
-// symbol (docs/c-interop.md "When to use @c_callback").
-@c_callback
 repos_head_rev(repo: string) -> int {
     path = string.concat(repo, "/head")
     if util.io_file_size(path) < 0 { return -1 }
@@ -1362,7 +1354,6 @@ repos_head_rev(repo: string) -> int {
 }
 
 // $repo/revs/NNNNNN → rev blob sha (hex string), or "" on miss.
-@c_callback
 repos_rev_blob_sha(repo: string, rev: int) -> string {
     path = string.concat(string.concat(repo, "/revs/"), repos_pad6(rev))
     if util.io_file_size(path) < 0 { return "" }
@@ -1378,7 +1369,6 @@ repos_rev_blob_sha(repo: string, rev: int) -> string {
 extern rep_read_blob(repo: string, sha: string) -> string
 extern rep_free(body: string)
 
-@c_callback
 repos_rev_field(repo: string, rev: int, key: string) -> string {
     sha = repos_rev_blob_sha(repo, rev)
     if string.length(sha) == 0 { return "" }
@@ -1398,7 +1388,6 @@ repos_rev_field(repo: string, rev: int, key: string) -> string {
 // semantics as the C-side props/acl-inheritance block in
 // repo_storage/commit_shim.c that used to call rev_blob_field in a
 // pair of NULL-or-empty-override branches.
-@c_callback
 repos_inherit_rev_field(repo: string, prev: int, key: string,
                                 override: string) -> string {
     if string.length(override) > 0 { return string.copy(override) }
@@ -1445,7 +1434,6 @@ extern format_primary_hash(format_line: string) -> string
 extern format_secondary_count(format_line: string) -> int
 extern format_secondary_hash(format_line: string, i: int) -> string
 
-@c_callback
 repo_primary_hash(repo: string) -> string {
     line = repos_format_line(repo)
     if string.length(line) == 0 { return "sha1" }
@@ -1458,7 +1446,6 @@ repo_primary_hash(repo: string) -> string {
 // ("" if none). C side splits into its fixed char[4][32] array.
 // Length limit (32/entry) enforced here so we never return a name
 // the C caller would reject anyway.
-@c_callback
 repo_secondary_hashes_joined(repo: string) -> string {
     line = repos_format_line(repo)
     if string.length(line) == 0 { return "" }
@@ -1478,3 +1465,51 @@ repo_secondary_hashes_joined(repo: string) -> string {
     return out
 }
 
+// ---- C bridge for repo_storage's back-references -------------------
+//
+// repo_storage reaches these seven functions via `extern` (a real
+// import would cycle: client -> repo_storage). The bridges are
+// @c_callback so the C symbol survives aetherc's collide-rename
+// (repo_storage's extern decls land in this TU transitively), and
+// they are deliberately functions NO Aether code imports or calls:
+// an @c_callback function keeps external linkage in every TU that
+// clones it, so annotating the real (widely-imported) functions
+// duplicated their alias stubs across TUs (avnadmin's entry +
+// module lib TUs both exported repos_repos_* — dup-symbol link
+// failure once the --allow-multiple-definition hatch was retired).
+
+@c_callback
+cb_repos_head_rev(repo: string) -> int {
+    return repos_head_rev(repo)
+}
+
+@c_callback
+cb_repos_rev_field(repo: string, rev: int, key: string) -> string {
+    return repos_rev_field(repo, rev, key)
+}
+
+@c_callback
+cb_repos_rev_blob_sha(repo: string, rev: int) -> string {
+    return repos_rev_blob_sha(repo, rev)
+}
+
+@c_callback
+cb_repos_inherit_rev_field(repo: string, prev: int, key: string,
+                                override: string) -> string {
+    return repos_inherit_rev_field(repo, prev, key, override)
+}
+
+@c_callback
+cb_repos_cat(repo: string, rev: int, path: string) -> string {
+    return repos_cat(repo, rev, path)
+}
+
+@c_callback
+cb_repo_primary_hash(repo: string) -> string {
+    return repo_primary_hash(repo)
+}
+
+@c_callback
+cb_repo_secondary_hashes_joined(repo: string) -> string {
+    return repo_secondary_hashes_joined(repo)
+}
