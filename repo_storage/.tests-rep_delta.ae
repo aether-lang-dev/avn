@@ -7,6 +7,12 @@ main() {
     aether.program_test(b) {
         source("test_rep_delta.ae")
         output("test_rep_delta")
+        // Each regen TU is aetherc --emit=lib output and exports
+        // aether_lib_meta(); linking several needs the dup-symbol
+        // escape hatch until aetherc scopes the catalog per-TU
+        // (upstream ask logged in TODO.md). Linux-only repo, so
+        // the macOS objection to this flag doesn't apply here.
+        link_flag("-Wl,--allow-multiple-definition")
         link_flag("-laether_sqlite")
         link_flag("-lsqlite3")
         link_flag("-lz")
@@ -20,6 +26,7 @@ main() {
         regen_with("../util/module.ae", "fs")
         regen_with("../repo_storage/module.ae", "fs,os")
         regen_with("../repos/module.ae", "fs,net,os")
+        regen_with("../client/module.ae", "fs,os,net")
         regen("../ffi/openssl/module.ae")
     }
 }

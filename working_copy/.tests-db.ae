@@ -7,6 +7,12 @@ main() {
     aether.program_test(b) {
         source("test_db.ae")
         output("test_wc_db")
+        // Each regen TU is aetherc --emit=lib output and exports
+        // aether_lib_meta(); linking several needs the dup-symbol
+        // escape hatch until aetherc scopes the catalog per-TU
+        // (upstream ask logged in TODO.md). Linux-only repo, so
+        // the macOS objection to this flag doesn't apply here.
+        link_flag("-Wl,--allow-multiple-definition")
         link_flag("-laether_sqlite")
         link_flag("-lsqlite3")
         link_flag("-lz")
