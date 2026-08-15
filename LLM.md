@@ -49,8 +49,8 @@ diverge freely on plumbing where doing so paid off.
   `avnadmin/`. Everything else has migrated to `aether.driver_test`
   with a sibling `.test_*_driver.ae` driver.
 - `.tests.ae` (repo root) — aggregator. `build.dep`s every leaf
-  `.tests*.ae`. Run `aeb` for scan-mode discovery or `aeb .tests.ae`
-  for target-mode equivalent.
+  `.tests*.ae`. Run `aeb .tests.ae` (bare `aeb` no longer tree-scans;
+  it now wants a named target or `aeb --scan '<glob>'`).
 - `PORT_STATUS.md` — historical narrative through the port. Stale
   after Round 31 but kept for context.
 - `TODO.md` — outstanding work (small).
@@ -58,39 +58,44 @@ diverge freely on plumbing where doing so paid off.
 ## Companion repos
 
 - **Aether language**: `~/scm/aether/`. Toolchain (`ae`, `aetherc`)
-  installed at `~/.local/bin/`. New language features land
-  upstream; check `~/scm/aether/CHANGELOG.md` `[current]` when
-  Paul mentions one.
-- **aetherBuild**: `~/scm/aetherBuild/`. Provides `aeb`, the build
-  driver. `aeb --init` creates the `.aeb/lib/*` symlinks for the
+  installed at `~/.local/bin/` (needs ≥ 0.539.0 — see test-framework
+  note below; refresh with `make install PREFIX=$HOME/.local` from
+  `~/scm/aether/`). New language features land upstream; check
+  `~/scm/aether/CHANGELOG.md` `[current]` when Paul mentions one.
+- **aeb** (formerly "aetherBuild"): `~/scm/aeb/`. Provides `aeb`, the
+  build driver. `aeb --init` creates the `.aeb/lib/*` symlinks for the
   shipped SDKs (build, aether, bash, …). No port-local SDK any more
   — fixtures use `aether.driver_test`'s `fixture_seed`/`fixture_server`
-  primitives directly.
-- **Aeocha** (Aether-native test framework): installed by Aether to
-  `~/.local/share/aether/contrib/aeocha/`. Not used for the existing
-  32 integration tests (those are bash scripts driving compiled
-  binaries end-to-end), but the natural fit for new pure-Aether
-  unit tests if/when we add them. `import contrib.aeocha` resolves
-  via Aether's contrib search path.
+  primitives directly. aeb pins the Aether that compiles its OWN
+  machinery via `AETHER_PIN`/`AETHER_FETCH` in that repo; the Aether
+  that compiles avn code is the `ae` on PATH (or `$AETHER`).
+- **Test framework**: the former Aeocha contrib library was absorbed
+  into the Aether stdlib in 0.539. `import std.spec` (describe/it/
+  assert_*), `import std.os.testing` (expect_exit / expect_stdout_*),
+  `import std.http.client.httptest` (expect_http_*). Matchers no
+  longer take a leading `fw` arg — it's ambient after `spec.init()`.
+  `import contrib.aeocha` is RETIRED; the orphaned snapshots under
+  `~/.local/share/aether/contrib/aeocha/` and
+  `/usr/local/share/aether/contrib/aeocha/` are slated for deletion.
 
 ## Build & test
 
 One command:
 
 ```
-aeb              # build every binary, run all 32 integration tests
+aeb .tests.ae    # build every binary, run all 32 integration tests
 ```
-
-`aeb .tests.ae` does the same in target mode.
 
 Per-directory targets work too:
 
 ```
 aeb avn       # build the avn binary only
-aeb .tests.ae    # full test suite, target mode
 ```
 
-Outputs land under `target/<dir>/bin/<name>`.
+Outputs land under `target/<target-tag>/<dir>/bin/<name>` — the
+tag is the build-node name, so production binaries are at
+`target/build/<dir>/bin/<name>` (and avn-seed at
+`target/build-seed/avnserver/bin/avn-seed`).
 
 ### Test grammar
 
@@ -99,7 +104,8 @@ fixture via aeb's `aether.driver_test`. A sibling
 `.test_<tag>_driver.ae` is the test body. The fixture exports
 `${name}_PATH`, `${name}_BIN`, `${name}_PORT`, `${name}_PID`,
 `${name}_LOG` for each fixture_seed/fixture_server; the driver
-reads them via `os.getenv` and asserts via Aeocha matchers.
+reads them via `os.getenv` and asserts via the std.spec /
+std.os.testing / std.http.client.httptest matchers.
 
 The two `avnadmin/test_*.sh` scripts are *meta-tests of avnadmin
 itself* — their fixture *is* the test (repo creation, dump/load,
@@ -107,13 +113,12 @@ server lifecycle inline) — so they remain shell. They share three
 helpers from `tests/lib.sh`: `tlib_check`, `tlib_summary`,
 `tlib_stop_server`.
 
-### Adding a new Aether-native unit test (Aeocha)
+### Adding a new Aether-native unit test (std.spec)
 
-Untrodden in this repo — we haven't done this yet. Aeocha lives at
-`~/scm/aether/contrib/aeocha/` and `import contrib.aeocha`
-resolves via Aether's stdlib search path. The Aeocha README's
-`example_self_test.ae` is the model: `aeocha.init()`, then
-`describe`/`it` blocks with `assert_eq`/`assert_str_eq`.
+Untrodden in this repo — we haven't done this yet. `import std.spec`
+(ships with the toolchain, ≥ 0.539). Model: `fw = spec.init()`, then
+`spec.describe(fw, ...)`/`spec.it(...)` blocks with
+`spec.assert_eq`/`spec.assert_str_eq` (no `fw` arg on matchers).
 Wire it via `aether.program_test(b)` in a `.tests-<X>.ae`.
 
 ### Migrating a bash integration test to Aether (`aether.driver_test`)
@@ -121,9 +126,9 @@ Wire it via `aether.program_test(b)` in a `.tests-<X>.ae`.
 Aeb shipped `aether.driver_test(b)` with closure-form fixture
 grammar. The shape replaces a `.sh` script body with an Aether
 *driver program* that spawns the production binary as a child
-process and asserts about stdout/exit/stderr via Aeocha's
-integration-shape matchers (`expect_exit`, `expect_stdout_line_field`,
-`expect_http_status`, ...).
+process and asserts about stdout/exit/stderr via the
+integration-shape matchers (`testing.expect_exit`,
+`testing.expect_stdout_line_field`, `httptest.expect_http_status`, ...).
 
 Skeleton `.tests-X.ae`:
 
@@ -138,24 +143,24 @@ import aether (driver, output, binary_under_test,
 main() {
     b = build.start()
     build.dep(b, "avn")            // build the binary-under-test first
-    build.dep(b, "svnserver")
-    build.dep(b, "svnserver/.build-seed.ae")
+    build.dep(b, "avnserver")
+    build.dep(b, "avnserver/.build-seed.ae")
 
     aether.driver_test(b) {
         driver(".test_X_driver.ae")
         output("X_driver")
 
         binary_under_test(b, "avn") {
-            path("target/avn/bin/avn")
+            path("target/build/avn/bin/avn")
             // env_var defaults to $AVN_BIN
         }
 
         fixture_seed(b, "primary") {
             path("/tmp/svnae_test_X_repo")
-            seed_bin("target/svnserver/bin/avn-seed")
+            seed_bin("target/build-seed/avnserver/bin/avn-seed")
         }
         fixture_server(b, "primary") {
-            bin("target/svnserver/bin/avnserver")
+            bin("target/build/avnserver/bin/avnserver")
             args("demo $PRIMARY_PATH 9540")
             port(9540)
             ready_after_ms(1500)
@@ -167,26 +172,27 @@ main() {
 Skeleton `.test_X_driver.ae`:
 
 ```aether
-import contrib.aeocha
+import std.spec
+import std.os.testing
 import std.os
 
 main() {
-    fw = aeocha.init()
+    fw = spec.init()
     avn_bin = os.getenv("AVN_BIN")
     port    = os.getenv("PRIMARY_PORT")
     url     = "http://127.0.0.1:${port}/demo"
 
-    aeocha.describe(fw, "avn cli vs demo repo") {
-        aeocha.it("info reports head rev 3") callback {
+    spec.describe(fw, "avn cli vs demo repo") {
+        spec.it("info reports head rev 3") callback {
             argv = os.argv_new("info")
             os.argv_push(argv, url)
-            r = os.run_capture(avn_bin, argv, null)
-            aeocha.expect_exit(fw, r, 0, "avn exited 0")
-            aeocha.expect_stdout_line_field(fw, r, "Revision:", 1, "3",
+            out, status, err = os.run_capture(avn_bin, argv, null)
+            testing.expect_exit(status, 0, "avn exited 0")
+            testing.expect_stdout_line_field(out, "Revision:", 1, "3",
                 "head rev")
         }
     }
-    aeocha.run_summary(fw)
+    spec.run_summary(fw)
 }
 ```
 
@@ -219,17 +225,16 @@ repo creation and server lifecycle inline. Don't migrate them.
   For `os_getenv`, `os_run`, `list_new`, `list_add_raw`, etc, you
   need `import std.os (os_getenv)` and call them unqualified.
   Compile error reads "Undefined function 'os.os_getenv'."
-- **Aeocha install path.** `import contrib.aeocha` resolves via
-  `/usr/local/share/aether/contrib/aeocha/` (the system PREFIX,
-  not `$HOME/.local/share`). The Aether build's `install-contrib`
-  target trims aeocha from the user-prefix install (Makefile line
-  ~1155) but the system install includes it. If `import
-  contrib.aeocha` doesn't resolve, check
-  `ls /usr/local/share/aether/contrib/aeocha/module.ae`.
-- **`extern list_new` collides with aeocha's import.** Aeocha
+- **Test-module toolchain floor.** `std.spec`, `std.os.testing` and
+  `std.http.client.httptest` need Aether ≥ 0.539.0. A stale
+  `~/.local/bin/ae` shadows a newer `/usr/local/bin/ae` on PATH and
+  fails with `Undefined variable 'retry_budget_ns'`-style errors
+  inside the std modules. Check `ae --version`; refresh the user
+  prefix from `~/scm/aether/` (`make install PREFIX=$HOME/.local`).
+- **`extern list_new` collides with the test modules' import.** Spec
   declares `extern list_new` / `extern list_add_raw` in its module.
   When a driver also declares them at module scope, aetherc emits
-  conflicting prototypes (`void* list_new()` from aeocha after the
+  conflicting prototypes (`void* list_new()` from the module after the
   closures vs implicit-int from your closure bodies). Workaround:
   declare the externs at module scope BUT call them only through a
   thin Aether wrapper:
@@ -281,7 +286,7 @@ repo creation and server lifecycle inline. Don't migrate them.
 - **Token-auth pattern.** Inline the token in `args`:
   ```aether
   fixture_server(b, "test_acl") {
-      bin("target/svnserver/bin/avnserver")
+      bin("target/build/avnserver/bin/avnserver")
       args("demo $TEST_ACL_PATH 9540 --superuser-token test-super-token-42")
       port(9540); ready_after_ms(1500)
   }
@@ -375,9 +380,8 @@ in each `.build.ae`. Our own `.ae` source compiles to C via
 ## Daily-driver workflow
 
 ```
-# from /home/paul/scm/subversion/subversion
-aeb                        # build + run 32 tests
-aeb .tests.ae              # same, target mode
+# from /home/paul/scm/avn
+aeb .tests.ae              # build + run 32 tests
 aeb avn                 # build just the avn CLI
 
 # Run one bash test directly (interactively):
