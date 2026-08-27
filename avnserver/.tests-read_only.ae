@@ -1,33 +1,34 @@
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
                path, seed_bin, bin, args, port, ready_after_ms)
 
 main() {
-    b = build.start()
-    build.dep(b, "avnserver")
-    build.dep(b, "avnserver/.build-seed.ae")
-    build.dep(b, "avn")
-
-    aether.driver_test(b) {
-        driver("test_read_only_driver.ae")
-        output("test_read_only_driver")
-
-        binary_under_test(b, "avn") {
-            path("target/build/avn/bin/avn")
-        }
-
-        fixture_seed(b, "test_ro") {
-            path("/tmp/avn_aeb_test_ro_repo")
-            seed_bin("target/build-seed/avnserver/bin/avn-seed")
-        }
-        fixture_server(b, "test_ro") {
-            bin("target/build/avnserver/bin/avnserver")
-            // --read-only on the server. Same seed, same demo repo,
-            // just write-paths return 405.
-            args("demo $TEST_RO_PATH 9710 --read-only")
-            port(9710)
-            ready_after_ms(1500)
+    bldr.build() {
+        dep("avnserver")
+        dep("avnserver/.build-seed.ae")
+        dep("avn")
+    
+        aether.driver_test() {
+            driver("test_read_only_driver.ae")
+            output("test_read_only_driver")
+    
+            binary_under_test("avn") {
+                path("target/build/avn/bin/avn")
+            }
+    
+            fixture_seed("test_ro") {
+                path("/tmp/avn_aeb_test_ro_repo")
+                seed_bin("target/build-seed/avnserver/bin/avn-seed")
+            }
+            fixture_server("test_ro") {
+                bin("target/build/avnserver/bin/avnserver")
+                // --read-only on the server. Same seed, same demo repo,
+                // just write-paths return 405.
+                args("demo $TEST_RO_PATH 9710 --read-only")
+                port(9710)
+                ready_after_ms(1500)
+            }
         }
     }
 }

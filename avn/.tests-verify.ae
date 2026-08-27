@@ -1,40 +1,41 @@
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
                path, seed_bin, bin, args, port, ready_after_ms)
 
 main() {
-    b = build.start()
-    build.dep(b, "avn")
-    build.dep(b, "avnadmin")
-    build.dep(b, "avnserver")
-    build.dep(b, "avnserver/.build-seed.ae")
-
-    aether.driver_test(b) {
-        driver("test_verify_driver.ae")
-        output("test_verify_driver")
-
-        // Stage 1: fixture sha1 server. Stage 2 (sha256) spawned
-        // inline by the driver after killing the fixture (via PID).
-        binary_under_test(b, "avn") {
-            path("target/build/avn/bin/avn")
-        }
-        binary_under_test(b, "admin") {
-            path("target/build/avnadmin/bin/avnadmin")
-        }
-        binary_under_test(b, "server") {
-            path("target/build/avnserver/bin/avnserver")
-        }
-
-        fixture_seed(b, "test_verify") {
-            path("/tmp/avn_aeb_test_verify_repo")
-            seed_bin("target/build-seed/avnserver/bin/avn-seed")
-        }
-        fixture_server(b, "test_verify") {
-            bin("target/build/avnserver/bin/avnserver")
-            args("demo $TEST_VERIFY_PATH 9530")
-            port(9530)
-            ready_after_ms(1500)
+    bldr.build() {
+        dep("avn")
+        dep("avnadmin")
+        dep("avnserver")
+        dep("avnserver/.build-seed.ae")
+    
+        aether.driver_test() {
+            driver("test_verify_driver.ae")
+            output("test_verify_driver")
+    
+            // Stage 1: fixture sha1 server. Stage 2 (sha256) spawned
+            // inline by the driver after killing the fixture (via PID).
+            binary_under_test("avn") {
+                path("target/build/avn/bin/avn")
+            }
+            binary_under_test("admin") {
+                path("target/build/avnadmin/bin/avnadmin")
+            }
+            binary_under_test("server") {
+                path("target/build/avnserver/bin/avnserver")
+            }
+    
+            fixture_seed("test_verify") {
+                path("/tmp/avn_aeb_test_verify_repo")
+                seed_bin("target/build-seed/avnserver/bin/avn-seed")
+            }
+            fixture_server("test_verify") {
+                bin("target/build/avnserver/bin/avnserver")
+                args("demo $TEST_VERIFY_PATH 9530")
+                port(9530)
+                ready_after_ms(1500)
+            }
         }
     }
 }

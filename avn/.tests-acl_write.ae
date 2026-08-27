@@ -1,32 +1,33 @@
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
                path, seed_bin, bin, args, port, ready_after_ms)
 
 main() {
-    b = build.start()
-    build.dep(b, "avn")
-    build.dep(b, "avnadmin")
-    build.dep(b, "avnserver")
-    build.dep(b, "avnserver/.build-seed.ae")
-
-    aether.driver_test(b) {
-        driver("test_acl_write_driver.ae")
-        output("test_acl_write_driver")
-
-        binary_under_test(b, "avn") {
-            path("target/build/avn/bin/avn")
-        }
-
-        fixture_seed(b, "test_acl_write") {
-            path("/tmp/avn_aeb_test_acl_write_repo")
-            seed_bin("target/build-seed/avnserver/bin/avn-seed")
-        }
-        fixture_server(b, "test_acl_write") {
-            bin("target/build/avnserver/bin/avnserver")
-            args("demo $TEST_ACL_WRITE_PATH 9550 --superuser-token test-super-token-7-2")
-            port(9550)
-            ready_after_ms(1500)
+    bldr.build() {
+        dep("avn")
+        dep("avnadmin")
+        dep("avnserver")
+        dep("avnserver/.build-seed.ae")
+    
+        aether.driver_test() {
+            driver("test_acl_write_driver.ae")
+            output("test_acl_write_driver")
+    
+            binary_under_test("avn") {
+                path("target/build/avn/bin/avn")
+            }
+    
+            fixture_seed("test_acl_write") {
+                path("/tmp/avn_aeb_test_acl_write_repo")
+                seed_bin("target/build-seed/avnserver/bin/avn-seed")
+            }
+            fixture_server("test_acl_write") {
+                bin("target/build/avnserver/bin/avnserver")
+                args("demo $TEST_ACL_WRITE_PATH 9550 --superuser-token test-super-token-7-2")
+                port(9550)
+                ready_after_ms(1500)
+            }
         }
     }
 }

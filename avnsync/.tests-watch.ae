@@ -1,39 +1,40 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Paul Hammant
 
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
                path, env_var, seed_bin, bin, args, port, ready_after_ms)
 
 main() {
-    b = build.start()
-    build.dep(b, "avnsync")
-    build.dep(b, "avn")
-    build.dep(b, "avnserver")
-    build.dep(b, "avnserver/.build-seed.ae")
-
-    aether.driver_test(b) {
-        driver("test_watch_driver.ae")
-        output("test_watch_driver")
-
-        binary_under_test(b, "avnsync") {
-            path("target/build/avnsync/bin/avnsync")
-            env_var("AVNSYNC_DRIVER_BIN")
-        }
-        binary_under_test(b, "avn") {
-            path("target/build/avn/bin/avn")
-        }
-
-        fixture_seed(b, "avnsync_watch") {
-            path("/tmp/avn_aeb_test_avnsync_watch_repo")
-            seed_bin("target/build-seed/avnserver/bin/avn-seed")
-        }
-        fixture_server(b, "avnsync_watch") {
-            bin("target/build/avnserver/bin/avnserver")
-            args("demo $AVNSYNC_WATCH_PATH 9703")
-            port(9703)
-            ready_after_ms(1500)
+    bldr.build() {
+        dep("avnsync")
+        dep("avn")
+        dep("avnserver")
+        dep("avnserver/.build-seed.ae")
+    
+        aether.driver_test() {
+            driver("test_watch_driver.ae")
+            output("test_watch_driver")
+    
+            binary_under_test("avnsync") {
+                path("target/build/avnsync/bin/avnsync")
+                env_var("AVNSYNC_DRIVER_BIN")
+            }
+            binary_under_test("avn") {
+                path("target/build/avn/bin/avn")
+            }
+    
+            fixture_seed("avnsync_watch") {
+                path("/tmp/avn_aeb_test_avnsync_watch_repo")
+                seed_bin("target/build-seed/avnserver/bin/avn-seed")
+            }
+            fixture_server("avnsync_watch") {
+                bin("target/build/avnserver/bin/avnserver")
+                args("demo $AVNSYNC_WATCH_PATH 9703")
+                port(9703)
+                ready_after_ms(1500)
+            }
         }
     }
 }

@@ -7,81 +7,82 @@
 // .tests-<tag>.ae files don't get pulled in. This aggregator wires
 // every leaf .tests file together so target-mode discovery works.
 
-import build
+import bldr
 
 main() {
-    b = build.start()
-
-    build.dep(b, "client/.tests.ae")
-    build.dep(b, "avnadmin/.tests.ae")
-
-    // svnserver — split into separate .tests-*.ae files: server-
-    // side endpoints, single-file PUT, plus the Class-1 horizontal-
-    // scaling primitives (--read-only flag, replica-attach via WAL).
-    build.dep(b, "avnserver/.tests-server.ae")
-    build.dep(b, "avnserver/.tests-put.ae")
-    build.dep(b, "avnserver/.tests-read_only.ae")
-    build.dep(b, "avnserver/.tests-replica.ae")
-    build.dep(b, "avnserver/.tests-await_change.ae")
-
-    // avnproxy — Class-1 front door (read/write split via std.http.proxy).
-    build.dep(b, "avnproxy/.tests-proxy.ae")
-
-    // avn — all 10 tests on SDK fixtures, one .tests-<tag>.ae each.
-    build.dep(b, "avn/.tests-acl.ae")
-    build.dep(b, "avn/.tests-acl_cp_follow.ae")
-    build.dep(b, "avn/.tests-acl_write.ae")
-    build.dep(b, "avn/.tests-blame.ae")
-    build.dep(b, "avn/.tests-branch_create.ae")
-    build.dep(b, "avn/.tests-branch_enforce.ae")
-    build.dep(b, "avn/.tests-branches_phase81.ae")
-    build.dep(b, "avn/.tests-avn.ae")
-    build.dep(b, "avn/.tests-verify.ae")
-    build.dep(b, "avn/.tests-verify_secondaries.ae")
-
-    // working_copy — all 17 tests on SDK fixtures (test_switch's stage-1
-    // server is fixture-managed; stage 2 is inline in the script).
-    build.dep(b, "working_copy/.tests-switch.ae")
-    build.dep(b, "working_copy/.tests-branch.ae")
-    build.dep(b, "working_copy/.tests-checkout.ae")
-    build.dep(b, "working_copy/.tests-cleanup.ae")
-    build.dep(b, "working_copy/.tests-commit.ae")
-    build.dep(b, "working_copy/.tests-lzf.ae")
-    build.dep(b, "working_copy/.tests-cp_mv.ae")
-    build.dep(b, "working_copy/.tests-ignore.ae")
-    build.dep(b, "working_copy/.tests-log_verbose.ae")
-    build.dep(b, "working_copy/.tests-mb_i_merge.ae")
-    build.dep(b, "working_copy/.tests-merge.ae")
-    build.dep(b, "working_copy/.tests-merge_reverse.ae")
-    build.dep(b, "working_copy/.tests-mutate.ae")
-    build.dep(b, "working_copy/.tests-props.ae")
-    build.dep(b, "working_copy/.tests-revert_diff.ae")
-    build.dep(b, "working_copy/.tests-server_props.ae")
-    build.dep(b, "working_copy/.tests-status.ae")
-    build.dep(b, "working_copy/.tests-update.ae")
-    build.dep(b, "working_copy/.tests-cherry_convergence.ae")
-
-    // Aether-native unit tests (aether.program_test wrappers).
-    // Build, run, exit code is the test result. Cover pure helper
-    // modules that don't need a server fixture.
-    build.dep(b, "util/.tests-error.ae")
-    build.dep(b, "util/.tests-checksum.ae")
-    build.dep(b, "util/.tests-compress.ae")
-    build.dep(b, "util/.tests-io.ae")
-    build.dep(b, "util/.tests-sqlite.ae")
-    build.dep(b, "util/.tests-merge_ledger.ae")
-    build.dep(b, "util/.tests-text_merge.ae")
-    build.dep(b, "working_copy/.tests-db.ae")
-    build.dep(b, "working_copy/.tests-pristine.ae")
-    build.dep(b, "repo_storage/.tests-txn.ae")
-    // D-rep disk round-trip now lands (binary-string-extern-boundary
-    // unblocked via @aether opt-in + util.slice_bin binary-safe
-    // wrapper). Wired into the top-level aggregator 2026-05-21.
-    build.dep(b, "repo_storage/.tests-rep_delta.ae")
-    build.dep(b, "delta/.tests-svndiff.ae")
-    build.dep(b, "delta/.tests-xdelta.ae")
-    build.dep(b, "avnsync/.tests-basic.ae")
-    build.dep(b, "avnsync/.tests-auto_merge.ae")
-    build.dep(b, "avnsync/.tests-watch.ae")
-    build.dep(b, "avnsync/.tests-watch_fastpath.ae")
+    bldr.build() {
+    
+        dep("client/.tests.ae")
+        dep("avnadmin/.tests.ae")
+    
+        // svnserver — split into separate .tests-*.ae files: server-
+        // side endpoints, single-file PUT, plus the Class-1 horizontal-
+        // scaling primitives (--read-only flag, replica-attach via WAL).
+        dep("avnserver/.tests-server.ae")
+        dep("avnserver/.tests-put.ae")
+        dep("avnserver/.tests-read_only.ae")
+        dep("avnserver/.tests-replica.ae")
+        dep("avnserver/.tests-await_change.ae")
+    
+        // avnproxy — Class-1 front door (read/write split via std.http.proxy).
+        dep("avnproxy/.tests-proxy.ae")
+    
+        // avn — all 10 tests on SDK fixtures, one .tests-<tag>.ae each.
+        dep("avn/.tests-acl.ae")
+        dep("avn/.tests-acl_cp_follow.ae")
+        dep("avn/.tests-acl_write.ae")
+        dep("avn/.tests-blame.ae")
+        dep("avn/.tests-branch_create.ae")
+        dep("avn/.tests-branch_enforce.ae")
+        dep("avn/.tests-branches_phase81.ae")
+        dep("avn/.tests-avn.ae")
+        dep("avn/.tests-verify.ae")
+        dep("avn/.tests-verify_secondaries.ae")
+    
+        // working_copy — all 17 tests on SDK fixtures (test_switch's stage-1
+        // server is fixture-managed; stage 2 is inline in the script).
+        dep("working_copy/.tests-switch.ae")
+        dep("working_copy/.tests-branch.ae")
+        dep("working_copy/.tests-checkout.ae")
+        dep("working_copy/.tests-cleanup.ae")
+        dep("working_copy/.tests-commit.ae")
+        dep("working_copy/.tests-lzf.ae")
+        dep("working_copy/.tests-cp_mv.ae")
+        dep("working_copy/.tests-ignore.ae")
+        dep("working_copy/.tests-log_verbose.ae")
+        dep("working_copy/.tests-mb_i_merge.ae")
+        dep("working_copy/.tests-merge.ae")
+        dep("working_copy/.tests-merge_reverse.ae")
+        dep("working_copy/.tests-mutate.ae")
+        dep("working_copy/.tests-props.ae")
+        dep("working_copy/.tests-revert_diff.ae")
+        dep("working_copy/.tests-server_props.ae")
+        dep("working_copy/.tests-status.ae")
+        dep("working_copy/.tests-update.ae")
+        dep("working_copy/.tests-cherry_convergence.ae")
+    
+        // Aether-native unit tests (aether.program_test wrappers).
+        // Build, run, exit code is the test result. Cover pure helper
+        // modules that don't need a server fixture.
+        dep("util/.tests-error.ae")
+        dep("util/.tests-checksum.ae")
+        dep("util/.tests-compress.ae")
+        dep("util/.tests-io.ae")
+        dep("util/.tests-sqlite.ae")
+        dep("util/.tests-merge_ledger.ae")
+        dep("util/.tests-text_merge.ae")
+        dep("working_copy/.tests-db.ae")
+        dep("working_copy/.tests-pristine.ae")
+        dep("repo_storage/.tests-txn.ae")
+        // D-rep disk round-trip now lands (binary-string-extern-boundary
+        // unblocked via @aether opt-in + util.slice_bin binary-safe
+        // wrapper). Wired into the top-level aggregator 2026-05-21.
+        dep("repo_storage/.tests-rep_delta.ae")
+        dep("delta/.tests-svndiff.ae")
+        dep("delta/.tests-xdelta.ae")
+        dep("avnsync/.tests-basic.ae")
+        dep("avnsync/.tests-auto_merge.ae")
+        dep("avnsync/.tests-watch.ae")
+        dep("avnsync/.tests-watch_fastpath.ae")
+    }
 }

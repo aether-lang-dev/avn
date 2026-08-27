@@ -1,31 +1,32 @@
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
                path, seed_bin, bin, args, port, ready_after_ms)
 
 main() {
-    b = build.start()
-    build.dep(b, "avn")
-    build.dep(b, "avnserver")
-    build.dep(b, "avnserver/.build-seed.ae")
-
-    aether.driver_test(b) {
-        driver("test_cp_mv_driver.ae")
-        output("test_cp_mv_driver")
-
-        binary_under_test(b, "avn") {
-            path("target/build/avn/bin/avn")
-        }
-
-        fixture_seed(b, "test_cp_mv") {
-            path("/tmp/avn_aeb_test_cp_mv_repo")
-            seed_bin("target/build-seed/avnserver/bin/avn-seed")
-        }
-        fixture_server(b, "test_cp_mv") {
-            bin("target/build/avnserver/bin/avnserver")
-            args("demo $TEST_CP_MV_PATH 9440")
-            port(9440)
-            ready_after_ms(1500)
+    bldr.build() {
+        dep("avn")
+        dep("avnserver")
+        dep("avnserver/.build-seed.ae")
+    
+        aether.driver_test() {
+            driver("test_cp_mv_driver.ae")
+            output("test_cp_mv_driver")
+    
+            binary_under_test("avn") {
+                path("target/build/avn/bin/avn")
+            }
+    
+            fixture_seed("test_cp_mv") {
+                path("/tmp/avn_aeb_test_cp_mv_repo")
+                seed_bin("target/build-seed/avnserver/bin/avn-seed")
+            }
+            fixture_server("test_cp_mv") {
+                bin("target/build/avnserver/bin/avnserver")
+                args("demo $TEST_CP_MV_PATH 9440")
+                port(9440)
+                ready_after_ms(1500)
+            }
         }
     }
 }

@@ -1,47 +1,48 @@
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
                path, seed_bin, bin, args, port, ready_after_ms)
 
 main() {
-    b = build.start()
-    build.dep(b, "avnproxy")
-    build.dep(b, "avnserver")
-    build.dep(b, "avnserver/.build-seed.ae")
-    build.dep(b, "avn")
-
-    aether.driver_test(b) {
-        driver("test_proxy_driver.ae")
-        output("test_proxy_driver")
-
-        binary_under_test(b, "avn") {
-            path("target/build/avn/bin/avn")
-        }
-
-        fixture_seed(b, "test_proxy") {
-            path("/tmp/avn_aeb_test_proxy_repo")
-            seed_bin("target/build-seed/avnserver/bin/avn-seed")
-        }
-        // Primary (write) + replica (--read-only) share the repo.
-        fixture_server(b, "primary") {
-            bin("target/build/avnserver/bin/avnserver")
-            args("demo $TEST_PROXY_PATH 9730")
-            port(9730)
-            ready_after_ms(1500)
-        }
-        fixture_server(b, "replica") {
-            bin("target/build/avnserver/bin/avnserver")
-            args("demo $TEST_PROXY_PATH 9731 --read-only")
-            port(9731)
-            ready_after_ms(1500)
-        }
-        // avnproxy fronts both. Declared last so the backends are
-        // up first. args = <listen-port> <primary-url> <replica-url>.
-        fixture_server(b, "proxy") {
-            bin("target/build/avnproxy/bin/avnproxy")
-            args("9732 http://127.0.0.1:9730 http://127.0.0.1:9731")
-            port(9732)
-            ready_after_ms(1500)
+    bldr.build() {
+        dep("avnproxy")
+        dep("avnserver")
+        dep("avnserver/.build-seed.ae")
+        dep("avn")
+    
+        aether.driver_test() {
+            driver("test_proxy_driver.ae")
+            output("test_proxy_driver")
+    
+            binary_under_test("avn") {
+                path("target/build/avn/bin/avn")
+            }
+    
+            fixture_seed("test_proxy") {
+                path("/tmp/avn_aeb_test_proxy_repo")
+                seed_bin("target/build-seed/avnserver/bin/avn-seed")
+            }
+            // Primary (write) + replica (--read-only) share the repo.
+            fixture_server("primary") {
+                bin("target/build/avnserver/bin/avnserver")
+                args("demo $TEST_PROXY_PATH 9730")
+                port(9730)
+                ready_after_ms(1500)
+            }
+            fixture_server("replica") {
+                bin("target/build/avnserver/bin/avnserver")
+                args("demo $TEST_PROXY_PATH 9731 --read-only")
+                port(9731)
+                ready_after_ms(1500)
+            }
+            // avnproxy fronts both. Declared last so the backends are
+            // up first. args = <listen-port> <primary-url> <replica-url>.
+            fixture_server("proxy") {
+                bin("target/build/avnproxy/bin/avnproxy")
+                args("9732 http://127.0.0.1:9730 http://127.0.0.1:9731")
+                port(9732)
+                ready_after_ms(1500)
+            }
         }
     }
 }

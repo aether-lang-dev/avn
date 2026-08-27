@@ -15,28 +15,29 @@
 // Driver creates the repo via avnadmin and spawns the server inline,
 // so no fixture_seed/server here — the test owns the lifecycle.
 
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, path)
 
 main() {
-    b = build.start()
-    build.dep(b, "avn")
-    build.dep(b, "avnadmin")
-    build.dep(b, "avnserver")
-
-    aether.driver_test(b) {
-        driver("test_cherry_convergence_driver.ae")
-        output("test_cherry_convergence_driver")
-
-        binary_under_test(b, "avn") {
-            path("target/build/avn/bin/avn")
-        }
-        binary_under_test(b, "admin") {
-            path("target/build/avnadmin/bin/avnadmin")
-        }
-        binary_under_test(b, "server") {
-            path("target/build/avnserver/bin/avnserver")
+    bldr.build() {
+        dep("avn")
+        dep("avnadmin")
+        dep("avnserver")
+    
+        aether.driver_test() {
+            driver("test_cherry_convergence_driver.ae")
+            output("test_cherry_convergence_driver")
+    
+            binary_under_test("avn") {
+                path("target/build/avn/bin/avn")
+            }
+            binary_under_test("admin") {
+                path("target/build/avnadmin/bin/avnadmin")
+            }
+            binary_under_test("server") {
+                path("target/build/avnserver/bin/avnserver")
+            }
         }
     }
 }

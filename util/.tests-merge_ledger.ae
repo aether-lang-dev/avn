@@ -1,29 +1,30 @@
-import build
+import bldr
 import aether
 import aether (source, output, regen, regen_with, link_flag)
 
 main() {
-    b = build.start()
-    aether.program_test(b) {
-        source("test_merge_ledger.ae")
-        output("test_merge_ledger")
-        link_flag("-laether_sqlite")
-        link_flag("-lsqlite3")
-        link_flag("-lz")
-        link_flag("-lssl")
-        link_flag("-lcrypto")
-        // Module under test, plus io for the system() shim used to
-        // stage a temp dir. The test calls merge_ledger_init_schema
-        // directly rather than going through avnadmin/create.ae —
-        // the ledger is the unit-under-test, the create-time wiring
-        // is exercised end-to-end by the existing avnadmin tests.
-        //
-        // Phase 1.2 adds format_line.ae (rev_blob_body +
-        // format_merged_field + parse_merged_field) and
-        // blobfield.ae (the parser the rest of the port uses)
-        // for round-trip assertions.
-        regen_with("../repo_storage/module.ae", "fs,os")
-        regen_with("../repos/module.ae", "fs,net,os")
-        regen_with("../client/module.ae", "fs,os,net")
+    bldr.build() {
+        aether.program_test() {
+            source("test_merge_ledger.ae")
+            output("test_merge_ledger")
+            link_flag("-laether_sqlite")
+            link_flag("-lsqlite3")
+            link_flag("-lz")
+            link_flag("-lssl")
+            link_flag("-lcrypto")
+            // Module under test, plus io for the system() shim used to
+            // stage a temp dir. The test calls merge_ledger_init_schema
+            // directly rather than going through avnadmin/create.ae —
+            // the ledger is the unit-under-test, the create-time wiring
+            // is exercised end-to-end by the existing avnadmin tests.
+            //
+            // Phase 1.2 adds format_line.ae (rev_blob_body +
+            // format_merged_field + parse_merged_field) and
+            // blobfield.ae (the parser the rest of the port uses)
+            // for round-trip assertions.
+            regen_with("../repo_storage/module.ae", "fs,os")
+            regen_with("../repos/module.ae", "fs,net,os")
+            regen_with("../client/module.ae", "fs,os,net")
+        }
     }
 }

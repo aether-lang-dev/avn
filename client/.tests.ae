@@ -1,37 +1,37 @@
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
                path, env_var, seed_bin, bin, args, port, ready_after_ms)
 
 main() {
-    b = build.start()
-    build.dep(b, "client")
-    build.dep(b, "avnserver")
-    build.dep(b, "avnserver/.build-seed.ae")
-
-    aether.driver_test(b) {
-        driver("test_client_driver.ae")
-        output("test_client_driver")
-
-        // Note the env_var override: by default binary_under_test(b,
-        // "test_client") would export $TEST_CLIENT_BIN — same name
-        // the fixture_server with name "test_client" exports for its
-        // server bin. Override to $TEST_CLIENT_DRIVER_BIN to avoid the
-        // collision. (Round 237 finding.)
-        binary_under_test(b, "test_client") {
-            path("target/build/client/bin/test_client")
-            env_var("TEST_CLIENT_DRIVER_BIN")
-        }
-
-        fixture_seed(b, "test_client") {
-            path("/tmp/avn_aeb_test_client_repo")
-            seed_bin("target/build-seed/avnserver/bin/avn-seed")
-        }
-        fixture_server(b, "test_client") {
-            bin("target/build/avnserver/bin/avnserver")
-            args("demo $TEST_CLIENT_PATH 9320")
-            port(9320)
-            ready_after_ms(1500)
+    bldr.build() {
+        dep("client")
+        dep("avnserver")
+        dep("avnserver/.build-seed.ae")
+    
+        aether.driver_test() {
+            driver("test_client_driver.ae")
+            output("test_client_driver")
+    
+            // Note the env_var override: by default binary_under_test(// "test_client") would export $TEST_CLIENT_BIN — same name
+            // the fixture_server with name "test_client" exports for its
+            // server bin. Override to $TEST_CLIENT_DRIVER_BIN to avoid the
+            // collision. (Round 237 finding.)
+            binary_under_test("test_client") {
+                path("target/build/client/bin/test_client")
+                env_var("TEST_CLIENT_DRIVER_BIN")
+            }
+    
+            fixture_seed("test_client") {
+                path("/tmp/avn_aeb_test_client_repo")
+                seed_bin("target/build-seed/avnserver/bin/avn-seed")
+            }
+            fixture_server("test_client") {
+                bin("target/build/avnserver/bin/avnserver")
+                args("demo $TEST_CLIENT_PATH 9320")
+                port(9320)
+                ready_after_ms(1500)
+            }
         }
     }
 }

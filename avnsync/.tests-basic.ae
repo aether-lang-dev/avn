@@ -1,39 +1,40 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Paul Hammant
 
-import build
+import bldr
 import aether
 import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
                path, env_var, seed_bin, bin, args, port, ready_after_ms)
 
 main() {
-    b = build.start()
-    build.dep(b, "avnsync")
-    build.dep(b, "avnadmin")
-    build.dep(b, "avnserver")
-    build.dep(b, "avnserver/.build-seed.ae")
-
-    aether.driver_test(b) {
-        driver("test_basic_driver.ae")
-        output("test_basic_driver")
-
-        binary_under_test(b, "avnsync") {
-            path("target/build/avnsync/bin/avnsync")
-            // env_var collision-avoidance per Round 237 finding:
-            // fixture_server's name shadows binary_under_test's
-            // default $AVNSYNC_BIN. Override to $AVNSYNC_DRIVER_BIN.
-            env_var("AVNSYNC_DRIVER_BIN")
-        }
-
-        fixture_seed(b, "avnsync") {
-            path("/tmp/avn_aeb_test_avnsync_repo")
-            seed_bin("target/build-seed/avnserver/bin/avn-seed")
-        }
-        fixture_server(b, "avnsync") {
-            bin("target/build/avnserver/bin/avnserver")
-            args("demo $AVNSYNC_PATH 9701")
-            port(9701)
-            ready_after_ms(1500)
+    bldr.build() {
+        dep("avnsync")
+        dep("avnadmin")
+        dep("avnserver")
+        dep("avnserver/.build-seed.ae")
+    
+        aether.driver_test() {
+            driver("test_basic_driver.ae")
+            output("test_basic_driver")
+    
+            binary_under_test("avnsync") {
+                path("target/build/avnsync/bin/avnsync")
+                // env_var collision-avoidance per Round 237 finding:
+                // fixture_server's name shadows binary_under_test's
+                // default $AVNSYNC_BIN. Override to $AVNSYNC_DRIVER_BIN.
+                env_var("AVNSYNC_DRIVER_BIN")
+            }
+    
+            fixture_seed("avnsync") {
+                path("/tmp/avn_aeb_test_avnsync_repo")
+                seed_bin("target/build-seed/avnserver/bin/avn-seed")
+            }
+            fixture_server("avnsync") {
+                bin("target/build/avnserver/bin/avnserver")
+                args("demo $AVNSYNC_PATH 9701")
+                port(9701)
+                ready_after_ms(1500)
+            }
         }
     }
 }

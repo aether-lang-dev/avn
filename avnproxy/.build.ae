@@ -1,20 +1,21 @@
-import build
+import bldr
 import aether
 import aether (source, output, link_flag)
 
 main() {
-    b = build.start()
-    aether.program(b) {
-        source("main.ae")
-        output("avnproxy")
-        // std.http.proxy pulls in the http server + libcurl-backed
-        // upstream client; same TLS/zlib/crypto link surface the
-        // rest of avn uses.
-        link_flag("-lz")
-        link_flag("-lssl")
-        link_flag("-lcrypto")
-        // HTTP/2 server support in libaether (aether_h2.c) needs
-        // libnghttp2 — same as avnserver's link line.
-        link_flag("-lnghttp2")
+    bldr.build() {
+        aether.program() {
+            source("main.ae")
+            output("avnproxy")
+            // std.http.proxy pulls in the http server + libcurl-backed
+            // upstream client; same TLS/zlib/crypto link surface the
+            // rest of avn uses.
+            link_flag("-lz")
+            link_flag("-lssl")
+            link_flag("-lcrypto")
+            // HTTP/2 server support in libaether (aether_h2.c) needs
+            // libnghttp2 — same as avnserver's link line.
+            link_flag("-lnghttp2")
+        }
     }
 }
