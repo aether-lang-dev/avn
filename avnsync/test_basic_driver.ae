@@ -201,5 +201,5 @@ main() {
     // Cleanup tmp dirs so future runs don't trip on stale state.
     sh_("rm -rf /tmp/avnsync_basic_local /tmp/avnsync_basic_local2")
 
-    spec.run_summary(fw)
+    return spec.run_summary(fw)
 }

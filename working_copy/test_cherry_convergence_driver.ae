@@ -368,5 +368,5 @@ main() {
     // teardown — fire and forget; don't assert.
     sh(kill_srv)
 
-    spec.run_summary(fw)
+    return spec.run_summary(fw)
 }

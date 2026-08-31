@@ -217,5 +217,5 @@ main() {
         // (C) ledger assertion dropped — same Phase 2.3 caveat as (A).
     }
 
-    spec.run_summary(fw)
+    return spec.run_summary(fw)
 }
