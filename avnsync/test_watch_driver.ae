@@ -52,13 +52,11 @@ main() {
     // log to a file so we can inspect cycle messages. Wait ~0.5s
     // for the first cycle (no-op), then write a new file, wait
     // ~2s for the next cycle to push it, then kill the watcher.
-    run_cmd = "rm -f ${log_file}; ${avnsync_bin} watch ${sync_dir} --interval 1 > ${log_file} 2>&1 & "
-    run_cmd = string.concat(run_cmd, "WATCH_PID=$!; sleep 1.5; ")
-    run_cmd = string.concat(run_cmd, "echo 'first watch payload' > ${sync_dir}/WATCH_FILE; ")
-    run_cmd = string.concat(run_cmd, "sleep 2; ")
-    run_cmd = string.concat(run_cmd, "kill $WATCH_PID 2>/dev/null; wait $WATCH_PID 2>/dev/null; ")
-    run_cmd = string.concat(run_cmd, "echo DONE")
-    // Substitute interpolation manually so the shell ${...} survives.
+    // Shell ${...} would be eaten by Aether interpolation, so the
+    // command is built via concat. After writing WATCH_FILE, poll the
+    // server (up to ~15s) for the pushed content instead of a fixed
+    // sleep — under a parallel full-suite run one 1s watch cycle can
+    // stretch past any fixed window (2s flaked at 230s-wall load).
     run_full = string.concat("rm -f ", log_file)
     run_full = string.concat(run_full, "; ")
     run_full = string.concat(run_full, avnsync_bin)
@@ -68,7 +66,12 @@ main() {
     run_full = string.concat(run_full, log_file)
     run_full = string.concat(run_full, " 2>&1 & WATCH_PID=$!; sleep 1.5; echo 'first watch payload' > ")
     run_full = string.concat(run_full, sync_dir)
-    run_full = string.concat(run_full, "/WATCH_FILE; sleep 2; kill $WATCH_PID 2>/dev/null; wait $WATCH_PID 2>/dev/null; echo DONE")
+    run_full = string.concat(run_full, "/WATCH_FILE; for i in $(seq 1 30); do ")
+    run_full = string.concat(run_full, avn_bin)
+    run_full = string.concat(run_full, " cat ")
+    run_full = string.concat(run_full, url)
+    run_full = string.concat(run_full, " WATCH_FILE 2>/dev/null | grep -q 'first watch payload' && break; sleep 0.5; done; ")
+    run_full = string.concat(run_full, "kill $WATCH_PID 2>/dev/null; wait $WATCH_PID 2>/dev/null; echo DONE")
     // Tee run_out into a file so closures can cat it back without
     // capturing the string from outer scope (closure-typer mistypes
     // outer-scope strings captured alongside ints — see avn LLM.md).
