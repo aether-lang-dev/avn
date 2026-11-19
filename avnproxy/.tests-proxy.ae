@@ -5,10 +5,10 @@ import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
 
 main() {
     bldr.build() {
-        dep("avnproxy")
-        dep("avnserver")
+        dep("avnproxy/.build.ae")
+        dep("avnserver/.build.ae")
         dep("avnserver/.build-seed.ae")
-        dep("avn")
+        dep("avn/.build.ae")
     
         aether.driver_test() {
             driver("test_proxy_driver.ae")

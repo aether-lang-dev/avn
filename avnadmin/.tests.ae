@@ -4,10 +4,10 @@ import bash (jobs)
 
 main() {
     bldr.build() {
-        dep("avnadmin")
-        dep("avnserver")
+        dep("avnadmin/.build.ae")
+        dep("avnserver/.build.ae")
         dep("avnserver/.build-seed.ae")
-        dep("avn")
+        dep("avn/.build.ae")
         bash.test() {
             jobs(8)
         }

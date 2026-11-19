@@ -47,7 +47,7 @@ full 32-test suite.
 aeb
 
 # Build a single binary
-aeb avn         # just avn — output at target/avn/bin/avn
+aeb avn/.build.ae   # just avn — output at target/avn/bin/avn
 
 # Outputs land under target/<dir>/bin/<name>
 target/avnadmin/bin/avnadmin create /srv/repo

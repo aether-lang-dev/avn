@@ -8,9 +8,9 @@ import aether (driver, output, binary_under_test, fixture_seed, fixture_server,
 
 main() {
     bldr.build() {
-        dep("avnsync")
-        dep("avnadmin")
-        dep("avnserver")
+        dep("avnsync/.build.ae")
+        dep("avnadmin/.build.ae")
+        dep("avnserver/.build.ae")
         dep("avnserver/.build-seed.ae")
     
         aether.driver_test() {

@@ -4,9 +4,9 @@ import aether (driver, output, binary_under_test, path)
 
 main() {
     bldr.build() {
-        dep("avn")
-        dep("avnadmin")
-        dep("avnserver")
+        dep("avn/.build.ae")
+        dep("avnadmin/.build.ae")
+        dep("avnserver/.build.ae")
     
         aether.driver_test() {
             driver("test_branches_phase81_driver.ae")

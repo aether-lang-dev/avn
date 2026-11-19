@@ -86,10 +86,11 @@ One command:
 aeb .tests.ae    # build every binary, run all 32 integration tests
 ```
 
-Per-directory targets work too:
+One build file can be named. A directory with several (`avn/` has
+`.build.ae` and its `.tests-*.ae`) is refused by aeb, which lists them:
 
 ```
-aeb avn       # build the avn binary only
+aeb avn/.build.ae       # build the avn binary only
 ```
 
 Outputs land under `target/<target-tag>/<dir>/bin/<name>` — the
@@ -382,13 +383,13 @@ in each `.build.ae`. Our own `.ae` source compiles to C via
 ```
 # from /home/paul/scm/avn
 aeb .tests.ae              # build + run 32 tests
-aeb avn                 # build just the avn CLI
+aeb avn/.build.ae       # build just the avn CLI
 
 # Run one bash test directly (interactively):
 bash avn/test_acl.sh    # if its fixture is satisfied
 
-# Run all tests for one directory:
-aeb avn                 # via the dir's .tests.ae (or first .tests-*.ae)
+# Run one suite, named in full:
+aeb avn/.tests-acl.ae
 ```
 
 ## When stuck
