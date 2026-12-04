@@ -262,7 +262,7 @@ checkout_recurse_(base: string, repo: string, rev: int,
             // Empty file body is legitimate; only "" on miss is an
             // error, which we treat as "" body for v1 (avn's wire
             // semantics make these indistinguishable).
-            werr = fs.write_binary(disk_path, body, blen)
+            werr = fs.write_binary(disk_path, string.bytes(body)[0..blen])
             if string.length(werr) > 0 {
                 client.remote_list_free(L)
                 return string.concat("write_binary failed: ", werr)
@@ -852,7 +852,7 @@ cmd_pull_() -> int {
                         parent_disk = string.concat(parent_disk, parent_rel)
                         fs.mkdir_p(parent_disk)
                     }
-                    werr = fs.write_binary(disk, body, blen)
+                    werr = fs.write_binary(disk, string.bytes(body)[0..blen])
                     if string.length(werr) > 0 {
                         println("  ! ${path} — write failed: ${werr}")
                     }
@@ -1161,7 +1161,7 @@ apply_merged_packed_(sync_dir: string, packed: string) -> int {
         raw, raw_len, derr = openssl.crypto_b64_decode(b64)
         if string.length(derr) == 0 {
             disk = string.concat(string.concat(sync_dir, "/"), rel)
-            werr = fs.write_binary(disk, raw, raw_len)
+            werr = fs.write_binary(disk, string.bytes(raw)[0..raw_len])
             if string.length(werr) == 0 {
                 written = written + 1
                 println("  auto-merged: ${rel}")

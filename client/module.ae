@@ -1133,7 +1133,7 @@ get(url: string) -> ptr {
 // POST application/json with the given body bytes. Same return shape.
 post_json(url: string, body: string, body_len: int) -> ptr {
     req = request("POST", url)
-    set_body(req, body, body_len, "application/json")
+    set_body(req, string.bytes(body)[0..body_len], "application/json")
     return send_with_auth(req)
 }
 
@@ -1181,7 +1181,7 @@ post_commit_(url: string, body: string, body_len: int) -> ptr {
     if clen >= body_len { return post_json(url, body, body_len) }
 
     req = request("POST", url)
-    set_body(req, cbytes, clen, "application/json")
+    set_body(req, string.bytes(cbytes)[0..clen], "application/json")
     set_header(req, "Content-Encoding", "x-lzf")
     set_header(req, "X-Avn-Raw-Length", string.from_int(body_len))
     return send_with_auth(req)
@@ -1318,7 +1318,7 @@ remote_hash_algo(base_url: string, repo_name: string) -> string {
 // rejected) err carries the lzf error and the other tuple slots
 // are empty/zero. Mirrors std.lzf.compress's contract verbatim.
 lzf_compress_(data: string, length: int) -> {
-    return lzf.compress(data, length)
+    return lzf.compress(string.bytes(data)[0..length])
 }
 
 // Symmetric — used by future server-side decompression (step 3).
@@ -1326,7 +1326,7 @@ lzf_compress_(data: string, length: int) -> {
 // wire envelope (X-Avn-Raw-Length header or 4-byte length prefix
 // per gh-issue #2's wire spec).
 lzf_decompress_(data: string, length: int, output_length: int) -> {
-    return lzf.decompress(data, length, output_length)
+    return lzf.decompress(string.bytes(data)[0..length], output_length)
 }
 
 // ---- internal helpers ----------------------------------------------------
@@ -2281,7 +2281,7 @@ sort_entries_(names: ptr, kinds: ptr, shas: ptr, n: int) {
 
 // Hash with the algo and return ("", err) on failure.
 local_hash(algo: string, data: string, length: int) -> string {
-    digest, err = cryptography.hash_hex(algo, data, length)
+    digest, err = cryptography.hash_hex(algo, string.bytes(data)[0..length])
     if string.length(err) > 0 { return "" }
     return digest
 }

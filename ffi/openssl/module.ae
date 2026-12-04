@@ -36,7 +36,7 @@ import std.encoding
 // or "" on any failure (unknown algo, openssl unavailable, hash
 // failed). The C side checks for empty.
 crypto_hash_hex(algo: string, data: string, length: int) -> string {
-    digest, err = cryptography.hash_hex(algo, data, length)
+    digest, err = cryptography.hash_hex(algo, string.bytes(data)[0..length])
     if string.length(err) > 0 { return "" }
     return digest
 }
@@ -71,7 +71,7 @@ openssl_hash_hex_len(algo: string) -> int {
 // either form anyway, but padded is the conventional shape libcurl
 // + Apache base64 emit on the other side.
 crypto_b64_encode(data: string, length: int) -> string {
-    return encoding.base64_encode_padded(data, length)
+    return encoding.base64_encode_padded(string.bytes(data)[0..length])
 }
 
 // Base64-decode b64. Returns (bytes, length, err) — empty err on

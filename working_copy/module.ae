@@ -1127,7 +1127,7 @@ tmp_seq_(prefix: string, seq: int) -> string {
 // Write `data` to a fresh tmp file. Returns the path or "" on error.
 write_data_tmp_(data: string, len: int, seq: int, label: string) -> string {
     p = tmp_seq_(label, seq)
-    err = fs.write_atomic(p, data, len)
+    err = fs.write_atomic(p, string.bytes(data)[0..len])
     if string.length(err) > 0 { return "" }
     return p
 }
@@ -2075,7 +2075,7 @@ wc_rm(wc_root: string, rel_path: string) -> int {
 copy_file_(src: string, dst: string) -> int {
     data, n, rerr = fs.read_binary(src)
     if string.length(rerr) > 0 { return 0 - 1 }
-    werr = fs.write_atomic(dst, data, n)
+    werr = fs.write_atomic(dst, string.bytes(data)[0..n])
     if string.length(werr) > 0 { return 0 - 1 }
     return 0
 }
@@ -2470,7 +2470,7 @@ wc_pristine_put(wc_root: string, data: string, length: int) -> string {
     zbytes = ""
     zlen = 0
     if length > 0 {
-        zb, zl, zerr = zlib.deflate(data, length, 6)
+        zb, zl, zerr = zlib.deflate(string.bytes(data)[0..length], 6)
         if string.length(zerr) == 0 {
             if zl + 16 < length {
                 use_zlib = 1
@@ -2497,7 +2497,7 @@ wc_pristine_put(wc_root: string, data: string, length: int) -> string {
     buf = util.concat(buf, 5, body, body_len)
 
     total_len = 1 + 4 + body_len
-    werr = fs.write_binary(path, buf, total_len)
+    werr = fs.write_binary(path, string.bytes(buf)[0..total_len])
     if string.length(werr) > 0 { return "" }
     return sha
 }
@@ -2525,7 +2525,7 @@ wc_pristine_get(wc_root: string, sha: string) -> string {
         return payload
     }
     if header == 90 {          // 'Z'
-        bytes, outlen, ierr = zlib.inflate(payload, payload_len)
+        bytes, outlen, ierr = zlib.inflate(string.bytes(payload)[0..payload_len])
         if string.length(ierr) > 0 { return "" }
         if outlen != uncompressed { return "" }
         return bytes
@@ -2841,7 +2841,7 @@ split_dir_base_(wc_root: string, rel_path: string) -> ptr {
 copy_overwrite_(src: string, dst: string) -> int {
     data, n, rerr = fs.read_binary(src)
     if string.length(rerr) > 0 { return 0 - 1 }
-    werr = fs.write_atomic(dst, data, n)
+    werr = fs.write_atomic(dst, string.bytes(data)[0..n])
     if string.length(werr) > 0 { return 0 - 1 }
     return 0
 }

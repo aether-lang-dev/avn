@@ -2687,7 +2687,7 @@ rep_encode_blob(data: string, length: int) -> string {
             if string.equals(nc, "1") == 1 { skip_zlib = 1 }
         }
         if skip_zlib == 0 {
-            zb, zl, zerr = zlib.deflate(data, length, 6)
+            zb, zl, zerr = zlib.deflate(string.bytes(data)[0..length], 6)
             if string.length(zerr) == 0 {
                 if zl + 16 < length {
                     use_zlib = 1
@@ -2790,7 +2790,7 @@ rep_write_encoded(repo: string, sha: string, encoded: string) -> string {
     path = string.copy(rep_path(repo, sha))
     body = rep_encoded_bytes(encoded)
     body_len = rep_encoded_length(encoded)
-    return fs.write_binary(path, body, body_len)
+    return fs.write_binary(path, string.bytes(body)[0..body_len])
 }
 
 // ---- read ------------------------------------------------------------
@@ -2813,7 +2813,7 @@ rep_read_decoded(repo: string, sha: string, uncompressed_size: int) -> string {
         return payload
     }
     if header == 90 {          // 'Z'
-        bytes, outlen, ierr = zlib.inflate(payload, payload_len)
+        bytes, outlen, ierr = zlib.inflate(string.bytes(payload)[0..payload_len])
         if string.length(ierr) > 0 { return "" }
         if outlen != uncompressed_size { return "" }
         return bytes
