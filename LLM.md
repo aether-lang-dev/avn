@@ -63,14 +63,12 @@ diverge freely on plumbing where doing so paid off.
   test against Aether's main instead, put `~/scm/aether/build` first on
   PATH. New language features land upstream; check
   `~/scm/aether/CHANGELOG.md` `[current]` when Paul mentions one.
-- **aether-extra-cryptography**: SHA-1 left Aether's std (aether#3976);
-  `working_copy`, `client.local_hash` and `ffi/openssl.crypto_hash_hex`
-  take it from this package (`extra.cryptography.legacy.digest`), pinned
-  in `aether.toml` (`ae add` fetches it to `~/.aether/packages`). aeb
-  compiles with aetherc directly and does not yet put aether.toml's
-  dependencies on the module path: until it does, link the package into
-  the project's lib/ (`ln -s ~/.aether/packages/github.com/aether-lang-dev/aether-extra-cryptography/extra lib/extra`,
-  not committed).
+- **Content hash: SHA-256 only.** avn dropped SHA-1 (it was the dedup
+  key, and no Subversion client or dump format needs it). `avnadmin create`
+  defaults to sha256 and `--algos` takes sha256/sha384/sha512; std's
+  `cryptography.hash_hex` refuses "sha1" anyway (aether#3976), so a SHA-1
+  path fails rather than computing. Identifiers still say `sha1`
+  (`base_sha1`, `root_sha1`, the wc.db column) for what is any content hash.
 - **aeb** (formerly "aetherBuild"): `~/scm/aeb/`. Provides `aeb`, the
   build driver. `aeb --init` creates the `.aeb/lib/*` symlinks for the
   shipped SDKs (build, aether, bash, …). No port-local SDK any more
@@ -236,8 +234,8 @@ repo creation and server lifecycle inline. Don't migrate them.
   need `import std.os (os_getenv)` and call them unqualified.
   Compile error reads "Undefined function 'os.os_getenv'."
 - **Test-module toolchain floor.** `std.spec`, `std.os.testing` and
-  `std.http.client.httptest` need Aether ≥ 0.539.0 (and the repo floors at 0.965.0: the legacy hashes' move to
-  aether-extra-cryptography (aether#3976), the byte[] slice forms of the
+  `std.http.client.httptest` need Aether ≥ 0.539.0 (and the repo floors at 0.965.0: std.cryptography refusing SHA-1
+  (aether#3976), the byte[] slice forms of the
   (data, length) calls, --emit=lib's `extern` capability, and, from
   0.612/0.613, the run_summary-returns-verdict contract — drivers
   `return spec.run_summary(fw)`). The root `.tests.ae` probes `ae
