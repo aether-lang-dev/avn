@@ -23,9 +23,11 @@ main() {
             // Without it the test binary fails to link (we're not
             // calling those symbols ourselves, but the lib emit of
             // repo_storage still references them).
-            regen_with("../repo_storage/module.ae", "fs,os")
-            regen_with("../repos/module.ae", "fs,net,os")
-            regen_with("../client/module.ae", "fs,os,net")
+            regen_with("../repo_storage/module.ae", "fs,os,extern")
+            regen_with("../repos/module.ae", "fs,net,os,extern")
+            regen_with("../client/module.ae", "fs,os,net,extern")
+            regen_with("../util/module.ae", "fs,extern")
+            regen_with("../ffi/openssl/module.ae", "fs")
         }
     }
 }

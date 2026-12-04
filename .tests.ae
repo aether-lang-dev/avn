@@ -33,7 +33,7 @@ _toolchain_floor_ok() -> int {
     return 0
 }
 
-main() {
+aeb(cap, os) {
     if _toolchain_floor_ok() == 0 {
         println("avn: the `ae` on PATH is below this repo's floor (0.613.0) or missing.")
         println("avn: refresh with `make install PREFIX=$HOME/.local` from ~/scm/aether,")

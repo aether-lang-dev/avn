@@ -23,6 +23,7 @@ import std.string
 import std.config
 import std.json
 import std.cryptography
+import extra.cryptography.legacy.digest as legacy
 import std.intarr
 import std.list
 import std.io
@@ -2281,6 +2282,12 @@ sort_entries_(names: ptr, kinds: ptr, shas: ptr, n: int) {
 
 // Hash with the algo and return ("", err) on failure.
 local_hash(algo: string, data: string, length: int) -> string {
+    if cryptography.legacy_algorithm(algo) == 1 {
+        // SHA-1 left std.cryptography for aether-extra-cryptography.
+        ld, lerr = legacy.hash_hex(algo, string.bytes(data)[0..length])
+        if string.length(lerr) > 0 { return "" }
+        return ld
+    }
     digest, err = cryptography.hash_hex(algo, string.bytes(data)[0..length])
     if string.length(err) > 0 { return "" }
     return digest

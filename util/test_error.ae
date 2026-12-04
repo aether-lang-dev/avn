@@ -30,7 +30,7 @@ err_create(code: int, msg: string, file: string, line: int) {
     return util.error_create(code, msg, 0, file, line)
 }
 
-err_wrap(cause: ptr, code: int, msg: string, file: string, line: int) {
+err_wrap(cause: @keep ptr, code: int, msg: string, file: string, line: int) {
     return util.error_create(code, msg, cause, file, line)
 }
 

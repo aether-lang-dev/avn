@@ -45,11 +45,11 @@ main() {
 
     fails = fails + expect_true("source is 2000 bytes", orig_len == 2000)
 
-    comp, comp_len, cerr = zlib.deflate(src, orig_len, 6)
+    comp, comp_len, cerr = zlib.deflate(string.bytes(src)[0..orig_len], 6)
     fails = fails + expect_true("deflate ok", string.length(cerr) == 0)
     fails = fails + expect_true("compressed smaller than source", comp_len < orig_len / 2)
 
-    round, round_len, ierr = zlib.inflate(comp, comp_len)
+    round, round_len, ierr = zlib.inflate(string.bytes(comp)[0..comp_len])
     fails = fails + expect_true("inflate ok", string.length(ierr) == 0)
     fails = fails + expect_true("round-trip length matches", round_len == orig_len)
     fails = fails + expect_true("round-trip bytes match", string.equals(round, src))

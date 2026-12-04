@@ -519,7 +519,7 @@ build_path_b64_json_(txn: ptr, paths_list: ptr) -> string {
             dlen = repo_storage.txn_edit_content_len(txn, slot)
             b64  = openssl.crypto_b64_encode(data, dlen)
             if i > 0 { out = string.concat(out, ",") }
-            out = string.concat(out, json_escape_string(path))
+            out = string.concat(out, json_escape_string(string.from_ptr(path)!))
             out = string.concat(out, ":")
             out = string.concat(out, json_escape_string(b64))
         }
@@ -541,7 +541,7 @@ build_path_array_json_(paths_list: ptr) -> string {
     while i < n {
         path = list_get_raw(paths_list, i)
         if i > 0 { out = string.concat(out, ",") }
-        out = string.concat(out, json_escape_string(path))
+        out = string.concat(out, json_escape_string(string.from_ptr(path)!))
         i = i + 1
     }
     out = string.concat(out, "]")
@@ -616,7 +616,10 @@ lzf_decode_body_(req: ptr, body: string, body_len: int) -> (string, int, string)
     if raw_len <= 0 {
         return "", 0, "x-lzf request: non-positive X-Avn-Raw-Length"
     }
-    decompressed, dec_len, derr = lzf.decompress(body, body_len, raw_len)
+    // The compressed body holds NULs, and `body` (http.request_body) is
+    // C text whose length a string view would measure to the first one:
+    // take the bytes from the request, bounded by its real length.
+    decompressed, dec_len, derr = lzf.decompress(http.request_body_bytes(req), raw_len)
     if string.length(derr) > 0 {
         return "", 0, string.concat("lzf decompress failed: ", derr)
     }
@@ -1757,7 +1760,7 @@ serve_opts(opts: ptr) -> int {
 
     // Super-user token — single shared token (matches existing CLI shape).
     if map.has(opts, "superuser_token") == 1 {
-        tok, _ = map.get(opts, "superuser_token")
+        tok, _ = map.get_string(opts, "superuser_token")
         if string.length(tok) > 0 { svnserver_set_super_token(tok) }
     }
 
@@ -1791,7 +1794,7 @@ serve_opts(opts: ptr) -> int {
 
     host_addr = ""
     if map.has(opts, "host") == 1 {
-        host_addr, _ = map.get(opts, "host")
+        host_addr, _ = map.get_string(opts, "host")
     }
     if string.length(host_addr) > 0 {
         http.server_set_host(server, host_addr)
@@ -4177,7 +4180,7 @@ svnserver_respond_binary_ok(res: ptr, data: string, length: int,
                                     content_type: string) {
     http.response_set_status(res, 200)
     http.response_set_header(res, "Content-Type", content_type)
-    http.response_set_body_n(res, data, length)
+    http.response_set_body_bytes(res, string.bytes(data)[0..length])
     http.response_set_header(res, "Content-Length", "${length}")
 }
 

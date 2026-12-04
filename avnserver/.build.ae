@@ -1,8 +1,10 @@
 import bldr
+import std.os
+import std.string
 import aether
 import aether (source, output, regen, extra_source, link_flag, regen_with)
 
-main() {
+aeb(cap, os) {
     bldr.build() {
         aether.program() {
             source("main.ae")
@@ -19,24 +21,23 @@ main() {
             // build path stays byte-identical; the flags only appear when
             // the env var is set. ~3-5% runtime overhead per the aether
             // docs — fine for a CI smoke check, not for prod-shape benches.
-            // NB: os.getenv comes via aeb's prelude (it imports std.os
-            // for its own use); a local `import std.os (os_getenv)` here
-            // would shadow that and break aeb's internal os.exec /
-            // os.system call sites.
+            // os is declared in the entrypoint, aeb(cap, os): aeb seals a
+            // build file, and a std module with ambient authority is
+            // reachable only when the entrypoint names it.
             if string.equals(os.getenv("HARDEN"), "1") == 1 {
                 link_flag("-fstack-protector-all")
                 link_flag("-D_FORTIFY_SOURCE=2")
                 link_flag("-Wformat")
                 link_flag("-Wformat-security")
             }
-            regen("../ffi/openssl/module.ae")
-            regen_with("../util/module.ae", "fs")
-            regen_with("../repo_storage/module.ae", "fs,os")
-            regen_with("../repos/module.ae", "fs,net,os")
-            regen_with("../client/module.ae", "fs,os,net")
+            regen_with("../ffi/openssl/module.ae", "fs")
+            regen_with("../util/module.ae", "fs,extern")
+            regen_with("../repo_storage/module.ae", "fs,os,extern")
+            regen_with("../repos/module.ae", "fs,net,os,extern")
+            regen_with("../client/module.ae", "fs,os,net,extern")
             // R308 — 40 helper files merged into avnserver/module.ae.
             // Caps union: fs (io), os (env+now), net (http server).
-            regen_with("../avnserver/module.ae", "fs,os,net")
+            regen_with("../avnserver/module.ae", "fs,os,net,extern")
         }
     }
 }

@@ -12,7 +12,7 @@ main() {
             link_flag("-lz")
             link_flag("-lssl")
             link_flag("-lcrypto")
-            regen_with("../util/module.ae", "fs")
+            regen_with("../util/module.ae", "fs,extern")
         }
     }
 }

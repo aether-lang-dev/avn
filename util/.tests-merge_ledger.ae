@@ -22,9 +22,11 @@ main() {
             // format_merged_field + parse_merged_field) and
             // blobfield.ae (the parser the rest of the port uses)
             // for round-trip assertions.
-            regen_with("../repo_storage/module.ae", "fs,os")
-            regen_with("../repos/module.ae", "fs,net,os")
-            regen_with("../client/module.ae", "fs,os,net")
+            regen_with("../repo_storage/module.ae", "fs,os,extern")
+            regen_with("../repos/module.ae", "fs,net,os,extern")
+            regen_with("../client/module.ae", "fs,os,net,extern")
+            regen_with("../util/module.ae", "fs,extern")
+            regen_with("../ffi/openssl/module.ae", "fs")
         }
     }
 }

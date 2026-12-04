@@ -30,12 +30,20 @@ exports (
 
 import std.string
 import std.cryptography
+import extra.cryptography.legacy.digest as legacy
 import std.encoding
 
 // Return the lowercase-hex digest of data[0..length] using algo,
 // or "" on any failure (unknown algo, openssl unavailable, hash
 // failed). The C side checks for empty.
 crypto_hash_hex(algo: string, data: string, length: int) -> string {
+    // SHA-1 (and any other legacy hash) left std.cryptography for the
+    // aether-extra-cryptography package (aether#3976); std refuses the name.
+    if cryptography.legacy_algorithm(algo) == 1 {
+        ld, lerr = legacy.hash_hex(algo, string.bytes(data)[0..length])
+        if string.length(lerr) > 0 { return "" }
+        return ld
+    }
     digest, err = cryptography.hash_hex(algo, string.bytes(data)[0..length])
     if string.length(err) > 0 { return "" }
     return digest
@@ -43,6 +51,7 @@ crypto_hash_hex(algo: string, data: string, length: int) -> string {
 
 // Probe whether `algo` is a recognised hash name. 1/0.
 crypto_hash_supported(algo: string) -> int {
+    if cryptography.legacy_algorithm(algo) == 1 { return legacy.hash_supported(algo) }
     return cryptography.hash_supported(algo)
 }
 

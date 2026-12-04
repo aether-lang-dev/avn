@@ -12,7 +12,7 @@ main() {
             link_flag("-lz")
             link_flag("-lssl")
             link_flag("-lcrypto")
-            regen("../ffi/openssl/module.ae")
+            regen_with("../ffi/openssl/module.ae", "fs")
         }
     }
 }
