@@ -69,7 +69,7 @@ main() {
         println("FAIL prepare insert: ${perr}")
         exit(1)
     }
-    sqlite.bind_text(ins, 1, "a9993e364706816aba3e25717850c26c9cd0d89d")  // sha1("abc")
+    sqlite.bind_text(ins, 1, "a9993e364706816aba3e25717850c26c9cd0d89d")  // any 40-hex value (it is SHA-1("abc"))
     sqlite.bind_int (ins, 2, 17)
     sqlite.bind_i64 (ins, 3, 1, 705032704)
     sqlite.bind_i64 (ins, 4, 0, 42)

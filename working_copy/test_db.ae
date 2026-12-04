@@ -69,7 +69,7 @@ main() {
     fails = fails + expect_str("node path",     working_copy.wc_node_path(n),     "README")
     fails = fails + expect_int("node kind=file", working_copy.wc_node_kind(n),     0)
     fails = fails + expect_int("node base_rev",  working_copy.wc_node_base_rev(n), 1)
-    fails = fails + expect_str("node base_sha1", working_copy.wc_node_base_sha1(n),
+    fails = fails + expect_str("node base_hash", working_copy.wc_node_base_hash(n),
                                "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d")
     fails = fails + expect_int("node state=normal", working_copy.wc_node_state(n), 0)
     working_copy.wc_node_free(n)

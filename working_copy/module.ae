@@ -193,11 +193,11 @@ wc_checkout(base_url: string, repo_name: string,
 // 3. Send WC props (every tracked path with props) — server inherits
 //    by rep-sharing for paths we don't mention.
 // 4. POST. On success, reconcile wc.db rows: state=0, base_rev=new_rev,
-//    base_sha1=current content sha for added/modified, delete rows for
+//    base_hash=current content sha for added/modified, delete rows for
 //    state=2.
 //
 // Round 71 (Gordian) ports wc_commit out of working_copy/commit_shim.c.
-// Eliminates the parallel `roles[]` / `new_sha1s[]` arrays — pass 2
+// Eliminates the parallel `roles[]` / `new_hashes[]` arrays — pass 2
 // reclassifies from the nodelist directly (same logic as pass 1, but
 // only doing the wc.db reconcile rather than the wire-side remote_commit_*
 // calls). Re-hashing modified-file disk content costs nothing
@@ -226,7 +226,7 @@ read_file_(path: string) -> string {
 
 // Compute the disk file's hash for change detection. Returns "" on
 // error. wc_root threads through so the WC's configured algorithm
-// (sha1 by default, sha256 on Phase 6.1 repos) gets used.
+// (sha256; avn has no SHA-1) gets used.
 commit_sha_of_file_(wc_root: string, disk: string) -> string {
     h = wc_hash_file(wc_root, disk)
     if string.length(h) == 0 { return "" }
@@ -368,7 +368,7 @@ wc_commit(wc_root: string, author: string, logmsg: string) -> int {
         rel        = string.copy(rel)
         kind       = wc_nodelist_kind(L, i)
         st         = wc_nodelist_state(L, i)
-        base_sha   = wc_nodelist_base_sha1(L, i)
+        base_sha   = wc_nodelist_base_hash(L, i)
         base_sha   = string.copy(base_sha)
 
         disk1 = "${wc_root}/${rel}"
@@ -523,7 +523,7 @@ wc_commit(wc_root: string, author: string, logmsg: string) -> int {
         rel        = string.copy(rel)
         kind       = wc_nodelist_kind(L, i)
         st         = wc_nodelist_state(L, i)
-        base_sha   = wc_nodelist_base_sha1(L, i)
+        base_sha   = wc_nodelist_base_hash(L, i)
         base_sha   = string.copy(base_sha)
         disk2      = "${wc_root}/${rel}"
 
@@ -603,9 +603,9 @@ wc_node_base_rev (n: ptr) -> int {
     if n == null { return 0 - 1 }
     return node_base_rev(string.from_ptr(n)!)
 }
-wc_node_base_sha1(n: ptr) -> string {
+wc_node_base_hash(n: ptr) -> string {
     if n == null { return "" }
-    return node_base_sha1(string.from_ptr(n)!)
+    return node_base_hash(string.from_ptr(n)!)
 }
 wc_node_state    (n: ptr) -> int {
     if n == null { return 0 - 1 }
@@ -640,9 +640,9 @@ wc_nodelist_base_rev (L: ptr, i: int) -> int {
     if L == null { return 0 - 1 }
     return node_base_rev_at(string.from_ptr(L)!, i)
 }
-wc_nodelist_base_sha1(L: ptr, i: int) -> string {
+wc_nodelist_base_hash(L: ptr, i: int) -> string {
     if L == null { return "" }
-    return node_base_sha1_at(string.from_ptr(L)!, i)
+    return node_base_hash_at(string.from_ptr(L)!, i)
 }
 wc_nodelist_state    (L: ptr, i: int) -> int {
     if L == null { return 0 - 1 }
@@ -660,7 +660,7 @@ wc_nodelist_free     (L: ptr) { return 0 }
 // =============================================================================
 
 // wc_node packed-record accessors. Same shape as client/packed.ae —
-// each row is "<path>\x01<kind>\x01<base_rev>\x01<base_sha1>\x01
+// each row is "<path>\x01<kind>\x01<base_rev>\x01<base_hash>\x01
 // <state>\x01<conflicted>"; lists are "<n>\x02<rec>\x02...". The C
 // side keeps the {packed, n, pins} struct from subr/packed_handle/
 // and one-line accessor wrappers using packed_pin_at /
@@ -756,7 +756,7 @@ node_count(packed: string) -> int {
 node_path(packed: string) -> string         { return field_(packed, 0) }
 node_kind(packed: string) -> int            { return field_int_(packed, 1) }
 node_base_rev(packed: string) -> int        { return field_int_(packed, 2) }
-node_base_sha1(packed: string) -> string    { return field_(packed, 3) }
+node_base_hash(packed: string) -> string    { return field_(packed, 3) }
 node_state(packed: string) -> int           { return field_int_(packed, 4) }
 node_conflicted(packed: string) -> int      { return field_int_(packed, 5) }
 
@@ -765,7 +765,7 @@ node_conflicted(packed: string) -> int      { return field_int_(packed, 5) }
 node_path_at(packed: string, i: int) -> string         { return list_field_(packed, i, 0) }
 node_kind_at(packed: string, i: int) -> int            { return list_field_int_(packed, i, 1) }
 node_base_rev_at(packed: string, i: int) -> int        { return list_field_int_(packed, i, 2) }
-node_base_sha1_at(packed: string, i: int) -> string    { return list_field_(packed, i, 3) }
+node_base_hash_at(packed: string, i: int) -> string    { return list_field_(packed, i, 3) }
 node_state_at(packed: string, i: int) -> int           { return list_field_int_(packed, i, 4) }
 node_conflicted_at(packed: string, i: int) -> int      { return list_field_int_(packed, i, 5) }
 
@@ -799,10 +799,10 @@ const SQLITE_DONE = 101
 // sqlite column does the same detach in pure Aether.)
 
 // Build a single packed record "<path>\x01<kind>\x01<base_rev>\x01
-// <base_sha1>\x01<state>\x01<conflicted>". Used by both get_node
+// <base_hash>\x01<state>\x01<conflicted>". Used by both get_node
 // (alone) and list_nodes (joined with \x02 separators).
-node_record_(path: string, kind: int, base_rev: int, base_sha1: string, node_state: int, conflicted: int) -> string {
-    return "${path}\x01${kind}\x01${base_rev}\x01${base_sha1}\x01${node_state}\x01${conflicted}"
+node_record_(path: string, kind: int, base_rev: int, base_hash: string, node_state: int, conflicted: int) -> string {
+    return "${path}\x01${kind}\x01${base_rev}\x01${base_hash}\x01${node_state}\x01${conflicted}"
 }
 
 wc_db_node_exists(db: ptr, path: string) -> int {
@@ -840,14 +840,14 @@ wc_db_set_conflicted(db: ptr, path: string, conflicted: int) -> int {
 // failure. ON CONFLICT(path) updates every field except `conflicted`
 // — conflicted is maintained by wc_db_set_conflicted, so a
 // routine upsert must not clear it.
-wc_db_upsert_node(db: ptr, path: string, kind: int, base_rev: int, base_sha1: string, node_state: int) -> int {
+wc_db_upsert_node(db: ptr, path: string, kind: int, base_rev: int, base_hash: string, node_state: int) -> int {
     stmt, perr = sqlite.prepare(db,
-        "INSERT INTO nodes (path, kind, base_rev, base_sha1, state) VALUES (?, ?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET kind=excluded.kind, base_rev=excluded.base_rev, base_sha1=excluded.base_sha1, state=excluded.state")
+        "INSERT INTO nodes (path, kind, base_rev, base_hash, state) VALUES (?, ?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET kind=excluded.kind, base_rev=excluded.base_rev, base_hash=excluded.base_hash, state=excluded.state")
     if string.length(perr) > 0 { return -1 }
     sqlite.bind_text(stmt, 1, path)
     sqlite.bind_int (stmt, 2, kind)
     sqlite.bind_int (stmt, 3, base_rev)
-    sqlite.bind_text(stmt, 4, base_sha1)
+    sqlite.bind_text(stmt, 4, base_hash)
     sqlite.bind_int (stmt, 5, node_state)
     rc, _ = sqlite.step(stmt, db)
     sqlite.finalize(stmt)
@@ -859,7 +859,7 @@ wc_db_upsert_node(db: ptr, path: string, kind: int, base_rev: int, base_sha1: st
 // wc_node_free, or null when the row is missing.
 wc_db_get_node(db: ptr, path: string) -> ptr {
     stmt, perr = sqlite.prepare(db,
-        "SELECT path, kind, base_rev, base_sha1, state, conflicted FROM nodes WHERE path = ?")
+        "SELECT path, kind, base_rev, base_hash, state, conflicted FROM nodes WHERE path = ?")
     if string.length(perr) > 0 { return null }
     sqlite.bind_text(stmt, 1, path)
     rc, _ = sqlite.step(stmt, db)
@@ -868,10 +868,10 @@ wc_db_get_node(db: ptr, path: string) -> ptr {
         p          = sqlite.column_text(stmt, 0)
         kind       = sqlite.column_int (stmt, 1)
         base_rev   = sqlite.column_int (stmt, 2)
-        base_sha1  = sqlite.column_text(stmt, 3)
+        base_hash  = sqlite.column_text(stmt, 3)
         node_state = sqlite.column_int (stmt, 4)
         conflicted = sqlite.column_int (stmt, 5)
-        rec = node_record_(p, kind, base_rev, base_sha1, node_state, conflicted)
+        rec = node_record_(p, kind, base_rev, base_hash, node_state, conflicted)
         out = wc_node_handle(rec)
     }
     sqlite.finalize(stmt)
@@ -918,7 +918,7 @@ wc_db_get_info(db: ptr, key: string) -> string {
 // or null on prepare failure.
 wc_db_list_nodes(db: ptr) -> ptr {
     stmt, perr = sqlite.prepare(db,
-        "SELECT path, kind, base_rev, base_sha1, state, conflicted FROM nodes ORDER BY path")
+        "SELECT path, kind, base_rev, base_hash, state, conflicted FROM nodes ORDER BY path")
     if string.length(perr) > 0 { return null }
     n = 0
     body = ""
@@ -926,10 +926,10 @@ wc_db_list_nodes(db: ptr) -> ptr {
         path       = sqlite.column_text(stmt, 0)
         kind       = sqlite.column_int (stmt, 1)
         base_rev   = sqlite.column_int (stmt, 2)
-        base_sha1  = sqlite.column_text(stmt, 3)
+        base_hash  = sqlite.column_text(stmt, 3)
         node_state = sqlite.column_int (stmt, 4)
         conflicted = sqlite.column_int (stmt, 5)
-        rec = node_record_(path, kind, base_rev, base_sha1, node_state, conflicted)
+        rec = node_record_(path, kind, base_rev, base_hash, node_state, conflicted)
         body = string.concat(body, rec)
         body = string.concat(body, "\x02")
         n = n + 1
@@ -1046,7 +1046,7 @@ wc_db_close(db: ptr) {
 // commit the WC clears the table.
 wc_db_install_schema(db: ptr) -> int {
     err = sqlite.exec(db,
-        "CREATE TABLE IF NOT EXISTS nodes (  path       TEXT PRIMARY KEY,  kind       INT NOT NULL,  base_rev   INT NOT NULL,  base_sha1  TEXT NOT NULL,  state      INT NOT NULL,  conflicted INT NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS info (  key   TEXT PRIMARY KEY,  value TEXT NOT NULL);CREATE TABLE IF NOT EXISTS pending_merge (  target_path   TEXT NOT NULL,  source_branch TEXT NOT NULL,  source_rev    INTEGER NOT NULL,  verb          INTEGER NOT NULL,  PRIMARY KEY (target_path, source_branch, source_rev));")
+        "CREATE TABLE IF NOT EXISTS nodes (  path       TEXT PRIMARY KEY,  kind       INT NOT NULL,  base_rev   INT NOT NULL,  base_hash  TEXT NOT NULL,  state      INT NOT NULL,  conflicted INT NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS info (  key   TEXT PRIMARY KEY,  value TEXT NOT NULL);CREATE TABLE IF NOT EXISTS pending_merge (  target_path   TEXT NOT NULL,  source_branch TEXT NOT NULL,  source_rev    INTEGER NOT NULL,  verb          INTEGER NOT NULL,  PRIMARY KEY (target_path, source_branch, source_rev));")
     if string.length(err) > 0 { return 1 }
 
     // Migration: add `conflicted` on older wc.db files that have
@@ -1163,7 +1163,7 @@ diff_one_(wc_root: string, L: ptr, i: int, target: string, seq: int) -> int {
     kind     = wc_nodelist_kind(L, i)
     st       = wc_nodelist_state(L, i)
     brev     = wc_nodelist_base_rev(L, i)
-    base_sha = wc_nodelist_base_sha1(L, i)
+    base_sha = wc_nodelist_base_hash(L, i)
 
     rel = string.copy(rel)
     base_sha = string.copy(base_sha)
@@ -1771,9 +1771,9 @@ merge_apply_deletions(wc_root: string, target_path: string,
             disk = util.path_join_rel(wc_root, wc_rel)
             if wc_db_node_exists(db, wc_rel) == 1 {
                 n = wc_db_get_node(db, wc_rel)
-                if string.length(wc_node_base_sha1(n)) >= 0 {
+                if string.length(wc_node_base_hash(n)) >= 0 {
                     brev = wc_node_base_rev(n)
-                    bsha = wc_node_base_sha1(n)
+                    bsha = wc_node_base_hash(n)
                     kind = wc_node_kind(n)
                     // Snapshot bsha before freeing.
                     bsha_copy = string.concat(bsha, "")
@@ -1902,7 +1902,7 @@ merge_apply_adds_mods(wc_root: string, target_path: string,
 
 
 // Round 140: wc_root threaded through explicitly so add_file can
-// compute per-file sha1; replaces the C-side TLS pointer.
+// compute per-file content_hash; replaces the C-side TLS pointer.
 merge_walk_remote(wc_root: string,
                           base_url: string, repo: string, rev: int,
                           source_path: string, sub_prefix: string,
@@ -1978,7 +1978,7 @@ merge_walk_remote(wc_root: string,
 //     - if untracked, return -1
 //     - if state=added, delete the row entirely (revert the add).
 //       Do NOT delete the on-disk file — user just added it.
-//     - else mark state=deleted, keep base_rev / base_sha1 so revert
+//     - else mark state=deleted, keep base_rev / base_hash so revert
 //       can restore from pristine. Then unlink/rmdir on disk
 //       best-effort.
 //   cp(src, dst):
@@ -2040,7 +2040,7 @@ wc_rm(wc_root: string, rel_path: string) -> int {
     state    = wc_node_state(n)
     kind     = wc_node_kind(n)
     base_rev = wc_node_base_rev(n)
-    base_sha = wc_node_base_sha1(n)
+    base_sha = wc_node_base_hash(n)
     base_sha = string.copy(base_sha)
     wc_node_free(n)
 
@@ -2120,7 +2120,7 @@ wc_cp(wc_root: string, src: string, dst: string) -> int {
         return 0 - 4
     }
 
-    // Register dst as state=added. Content sha1 unknown to the db
+    // Register dst as state=added. Content hash unknown to the db
     // at this stage — leave empty; next commit will compute it from
     // the on-disk file (same path as any freshly-added node).
     rc = wc_db_upsert_node(db, dst, 0, 0, "", 1)   // file, added
@@ -2360,8 +2360,8 @@ wc_pending_merge_clear(wc_root: string) -> int {
 
 // Working-copy pristine store — put / get / has / size / hash.
 //
-// This file replaces the bulk of working_copy/pristine_shim.c. SHA-1 /
-// SHA-256 come from std.cryptography (0.88), zlib deflate/inflate
+// This file replaces the bulk of working_copy/pristine_shim.c. SHA-256
+// (and -384/-512) come from std.cryptography (0.88), zlib deflate/inflate
 // from std.zlib (0.90+), binary-safe file I/O from std.fs
 // (read_binary 0.82, write_binary 0.86). The wc.db info-table
 // lookup for the configured hash algorithm (Round 37) reads via
@@ -2374,7 +2374,7 @@ wc_pending_merge_clear(wc_root: string) -> int {
 // On-disk format (identical to fs_fs rep-store, and unchanged from
 // the C implementation):
 //
-//   $wc/.svn/pristine/aa/bb/<sha1>.rep
+//   $wc/.svn/pristine/aa/bb/<content_hash>.rep
 //   byte 0       : 'R' (raw) or 'Z' (zlib)
 //   bytes 1..4   : uncompressed length, 4-byte little-endian
 //   bytes 5..    : payload (compressed if 'Z')
@@ -2567,7 +2567,7 @@ unpack_le32(s: string, pos: int) -> int {
 //
 // Callers that need the dir (for mkdir -p) use pristine_dir; callers
 // that need the full file path use pristine_path. The sha is assumed
-// to be at least 4 chars long (sha1 = 40, sha256 = 64); shorter inputs
+// to be at least 4 chars long (sha256 = 64, sha512 = 128); shorter inputs
 // return "".
 
 
@@ -2988,7 +2988,7 @@ wc_revert(wc_root: string, rel_path: string) -> int {
     kind  = wc_node_kind(n)
     state = wc_node_state(n)
     brev  = wc_node_base_rev(n)
-    bsha  = wc_node_base_sha1(n)
+    bsha  = wc_node_base_hash(n)
     bsha  = string.copy(bsha)
     wc_node_free(n)
 
@@ -3397,7 +3397,7 @@ wc_status(wc_root: string) -> ptr {
         kind       = wc_nodelist_kind(L, i)
         state      = wc_nodelist_state(L, i)
         conflicted = wc_nodelist_conflicted(L, i)
-        base_sha   = wc_nodelist_base_sha1(L, i)
+        base_sha   = wc_nodelist_base_hash(L, i)
         base_sha   = string.copy(base_sha)
 
         map_put_raw(tracked, rel, sentinel)
@@ -3575,7 +3575,7 @@ statuslist_code_at(packed: string, i: int) -> int    { return list_field_int_(pa
 
 // Pass A / Pass B of the update apply. wc_root is now passed
 // through to walk_remote (Round 140 retired the C-side TLS
-// pointer); add_file uses it to compute per-file sha1 at
+// pointer); add_file uses it to compute per-file content_hash at
 // add-time.
 
 // Public entry point.
@@ -3693,7 +3693,7 @@ wc_switch(wc_root: string,
 
 // --- disk-sha helper ------------------------------------------------------
 // Hash the contents of `path` on disk via the canonical wc_hash_file in
-// pristine.ae. Round 130 dropped the C trampoline (update_sha1_of_file +
+// pristine.ae. Round 130 dropped the C trampoline (update_hash_of_file +
 // wc_hash_file) — both were a TLS-scratch detour the .ae caller
 // no longer needs.
 
@@ -3720,7 +3720,7 @@ update_apply_pass_a(wc_root: string, base_url: string, repo: string,
         rel      = wc_nodelist_path(nodelist, i)
         kind     = wc_nodelist_kind(nodelist, i)
         st       = wc_nodelist_state(nodelist, i)
-        base_sha = wc_nodelist_base_sha1(nodelist, i)
+        base_sha = wc_nodelist_base_hash(nodelist, i)
 
         // Skip added/deleted — user's in-progress work.
         skip = 0
@@ -3964,7 +3964,7 @@ ingest_props(base_url: string, repo: string, rev: int,
 
 
 // Returns 0 on success, -1 on any list/cat failure. wc_root is
-// passed through so add_file can compute per-file sha1; Round 140
+// passed through so add_file can compute per-file content_hash; Round 140
 // retired the C-side TLS pointer that used to thread it through.
 update_walk_remote(wc_root: string,
                            base_url: string, repo: string, rev: int,

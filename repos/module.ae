@@ -75,7 +75,7 @@ extern format_secondary_count(line: string) -> int
 extern format_secondary_hash(line: string, target: int) -> string
 extern path_join_rel(prefix: string, name: string) -> string
 extern rep_free(p: string)
-extern rep_read_blob(repo: string, sha1_hex: string) -> string
+extern rep_read_blob(repo: string, content_hash_hex: string) -> string
 
 repos_log(repo: string) -> ptr {
     p = repos_log_packed(repo)
@@ -288,7 +288,7 @@ blobfield_get(body: string, key: string) -> string {
 // pressure that needed a synchronous plain-char* return.
 
 
-extern rep_read_blob(repo: string, sha1_hex: string) -> string
+extern rep_read_blob(repo: string, content_hash_hex: string) -> string
 
 const KIND_FILE = 102   // 'f'
 
@@ -392,7 +392,7 @@ repos_list_packed(repo: string, rev: int, path: string) -> string {
 
 
 // Borrowed from fs_fs/rep_store_shim.c.
-extern rep_read_blob(repo: string, sha1_hex: string) -> string
+extern rep_read_blob(repo: string, content_hash_hex: string) -> string
 extern rep_free(p: string)
 
 // For the blame walker: paths_changed at each rev (to skip untouched
@@ -1114,11 +1114,11 @@ pack_amd_pairs(diff: string) -> string {
 // repos/resolve.ae
 // =============================================================================
 
-// Resolve `path` against the dir tree rooted at `root_sha1`. Walks
+// Resolve `path` against the dir tree rooted at `root_hash`. Walks
 // dir-blob by dir-blob down the path segments. Ported from
 // resolve_path in repos/shim.c.
 //
-// The C side used two out-parameters (kind, sha1). Aether can't do
+// The C side used two out-parameters (kind, content_hash). Aether can't do
 // those cleanly across FFI, so we expose two exports instead:
 //
 //   resolve_kind(repo, root_sha, path) -> int
@@ -1429,7 +1429,7 @@ repos_format_line(repo: string) -> string {
 }
 
 // Primary hash name for this repo, as declared by
-// $repo/format's first line ("svnae-fsfs-1 sha1" / "... sha256" /
+// $repo/format's first line ("svnae-fsfs-1 sha256" /
 // "... sha256,sha512" etc.). Returns "sha256" as the default for
 // missing file, empty line, or any parse trouble.
 extern format_primary_hash(format_line: string) -> string

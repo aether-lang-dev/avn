@@ -18,8 +18,8 @@ extern list_add_raw(list: ptr, item: ptr) -> int
 // LLM.md "Test-module toolchain floor"). Without this, a stale
 // toolchain fails deep inside std-module compiles with misleading
 // errors (or worse: pre-0.612 run_summary makes green drivers exit
-// with garbage). Floor: 0.965.0 (aether#3976: SHA-1 from
-// aether-extra-cryptography).
+// with garbage). Floor: 0.965.0 (aether#3976: std.cryptography
+// refuses SHA-1, the byte[] forms, --emit=lib's extern capability).
 _toolchain_floor_ok() -> int {
     script = "v=$(ae --version 2>/dev/null | grep -oE '[0-9]+[.][0-9]+[.][0-9]+' | head -1); "
     script = string.concat(script, "test -n \"$v\" || exit 1; ")

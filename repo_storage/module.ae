@@ -329,9 +329,9 @@ const SQLITE_DONE = 101
 
 // ---- private helpers ------------------------------------------------
 
-// Load the root-dir sha1 for a given revision. "" on miss (caller
+// Load the root-dir content_hash for a given revision. "" on miss (caller
 // treats as failure).
-load_rev_root_sha1_(repo: string, rev: int) -> string
+load_rev_root_hash_(repo: string, rev: int) -> string
     requires rev >= 0
 {
     v = cb_repos_rev_field(repo, rev, "root")
@@ -521,7 +521,7 @@ const FINALISE_OUT_OF_DATE = 2   // base_rev path-conflicts with
 finalise_on_branch_(repo: string, txn: ptr,
                      branch: string,
                      author: string, logmsg: string,
-                     props_sha1: string, acl_sha1: string) -> (int, int, string)
+                     props_hash: string, acl_hash: string) -> (int, int, string)
     requires txn != null
 {
     if string.length(branch) == 0 { branch = "main" }
@@ -567,9 +567,9 @@ finalise_on_branch_(repo: string, txn: ptr,
     // and HEAD was absent from the resulting tree. Once the
     // out-of-date check above rules out path conflicts, applying
     // the txn's edits on top of HEAD is safe.
-    base_root = load_rev_root_sha1_(repo, prev)
+    base_root = load_rev_root_hash_(repo, prev)
     if string.length(base_root) == 0 {
-        return 0 - 1, FINALISE_ERR, "load_rev_root_sha1 failed at rev ${prev}"
+        return 0 - 1, FINALISE_ERR, "load_rev_root_hash failed at rev ${prev}"
     }
 
     new_root = rebuild_dir(repo, base_root, "", txn)
@@ -577,8 +577,8 @@ finalise_on_branch_(repo: string, txn: ptr,
     new_root = string.copy(new_root)
 
     // Inherit props / acl from the previous rev when caller passes "".
-    ps = cb_repos_inherit_rev_field(repo, prev, "props", props_sha1)
-    as_ = cb_repos_inherit_rev_field(repo, prev, "acl", acl_sha1)
+    ps = cb_repos_inherit_rev_field(repo, prev, "props", props_hash)
+    as_ = cb_repos_inherit_rev_field(repo, prev, "acl", acl_hash)
     ps = string.copy(ps)
     as_ = string.copy(as_)
 
@@ -636,17 +636,17 @@ finalise_on_branch_(repo: string, txn: ptr,
 //   - path_rev index gets one row per touched path
 //
 // `branch` is typically "main"; pass another name for branch-aware
-// commits. `props_sha1` / `acl_sha1` are "" when the commit doesn't
+// commits. `props_hash` / `acl_hash` are "" when the commit doesn't
 // touch props / ACLs.
 //
 // Returns (rev, kind, msg). See finalise_on_branch_ for the contract.
 commit_finalise(repo: string, txn: ptr, branch: string,
                        author: string, logmsg: string,
-                       props_sha1: string, acl_sha1: string) -> (int, int, string)
+                       props_hash: string, acl_hash: string) -> (int, int, string)
     requires txn != null
 {
     return finalise_on_branch_(repo, txn, branch, author, logmsg,
-                                props_sha1, acl_sha1)
+                                props_hash, acl_hash)
 }
 
 // Branch create: build a filtered copy of an existing branch's tree
@@ -673,7 +673,7 @@ branch_create(repo: string, name: string, base: string,
     base_rev = branch_head_rev(repo, base)
     if base_rev < 0 { return 0 - 1 }
 
-    base_root = load_rev_root_sha1_(repo, base_rev)
+    base_root = load_rev_root_hash_(repo, base_rev)
     if string.length(base_root) == 0 { return 0 - 1 }
 
     // Filter base's tree via the recursive Aether filter. Takes the
@@ -768,7 +768,7 @@ count_reps_recurse(dir: string) -> int {
 //   d <sha-hex> src\n
 //   ...
 //
-// Sha width varies by repo algo (40 for sha1, 64 for sha256). Everything
+// Hash width varies by repo algo (64 sha256, 96 sha384, 128 sha512). Everything
 // here is length-aware.
 //
 // The C side calls these in sequence:
@@ -1220,10 +1220,10 @@ filter_dir(repo: string, src_sha: string, prefix: string,
 //
 // Format line shapes (caller has already read the file, trimmed, and
 // passed the first line):
-//   "svnae-fsfs-1"                     (legacy — assumed sha1)
+//   "svnae-fsfs-1"                     (no algo named — sha256)
 //   "svnae-fsfs-1 sha256"              (primary = sha256)
-//   "svnae-fsfs-1 sha256,sha1"         (primary = sha256, sha1 secondary)
-//   "svnae-fsfs-1 sha256,sha1,blake"   (many secondaries)
+//   "svnae-fsfs-1 sha256,sha512"       (primary = sha256, sha512 secondary)
+//   "svnae-fsfs-1 sha256,sha512,sha384" (many secondaries)
 //
 // Exports:
 //   format_primary_hash(line) -> string   ("" if absent → caller uses "sha256")
@@ -1327,7 +1327,7 @@ format_secondary_hash(line: string, target: int) -> string {
 //   props: <sha>
 //   acl: <sha>
 //   prev: <int>
-//   merged: <source_branch>:<sha1>,<sha2>,...   (Round 271+; omitted when "")
+//   merged: <source_branch>:<hash1>,<hash2>,...   (Round 271+; omitted when "")
 //   author: <user>
 //   date: <iso8601>
 //   log: <message>
@@ -1366,7 +1366,7 @@ rev_blob_body(root: string, branch: string, props: string, acl: string,
 
 // Encode the `merged:` line value. Phase 1.2 shape:
 //
-//   <source_branch>:<sha1>,<sha2>,<sha3>
+//   <source_branch>:<hash1>,<hash2>,<hash3>
 //
 // `source_revs_packed` is "\n"-separated SHAs (the same shape that
 // merge_ledger_record consumes). Returns "" when the source branch
@@ -2879,10 +2879,10 @@ rep_read_decoded(repo: string, sha: string, uncompressed_size: int) -> string {
 // retired the C-side wrap-then-call adapter (rep_store_shim.c)
 // using this helper. Returns the decoded blob bytes as a refcounted
 // AetherString, or "" on miss / corruption.
-rep_read_blob(repo: string, sha1_hex: string) -> string {
-    uncompressed = rep_cache_lookup_uncompressed(repo, sha1_hex)
+rep_read_blob(repo: string, content_hash_hex: string) -> string {
+    uncompressed = rep_cache_lookup_uncompressed(repo, content_hash_hex)
     if uncompressed < 0 { return "" }
-    return rep_read_decoded(repo, sha1_hex, uncompressed)
+    return rep_read_decoded(repo, content_hash_hex, uncompressed)
 }
 
 // Backward-compat no-op for callers that bracket their read with a
@@ -3095,8 +3095,8 @@ rep_write_blob_delta(repo: string, data: string, length: int,
 // Secondary-hash table operations on rep-cache.db.
 //
 // rep_cache_sec is a side table: every blob in rep_cache may have
-// zero or more secondary hashes (e.g. sha256 alongside the primary
-// sha1) for verification. Created on demand the first time a secondary
+// zero or more secondary hashes (e.g. sha512 alongside the primary
+// sha256) for verification. Created on demand the first time a secondary
 // hash is written so legacy repos pay no schema cost.
 //
 // Round 59 moved these out of repo_storage/rep_store_shim.c; the C side
@@ -3169,7 +3169,7 @@ rep_cache_sec_lookup(repo: string, primary: string, algo: string) -> string {
 //   <s0s1>/<s2s3>/<sha>.rep                    rel_path stored in rep-cache
 //
 // Two-level fanout over the first four hex nibbles of the content sha.
-// Shas are sha1 (40 hex) or sha256 (64 hex); shorter inputs return "".
+// Hashes are sha256 (64 hex), sha384 (96) or sha512 (128); shorter inputs return "".
 
 
 rep_path(repo: string, sha: string) -> string {
@@ -3609,12 +3609,12 @@ txn_delete(t_ptr: ptr, path: string) -> int {
     return push_edit_(t_ptr, EDIT_DELETE, path, "", 0, "", 0)
 }
 
-txn_copy(t_ptr: ptr, path: string, from_sha1: string, from_kind: int) -> int {
+txn_copy(t_ptr: ptr, path: string, from_hash: string, from_kind: int) -> int {
     if t_ptr == null { return 0 - 1 }
     // A content hash: SHA-256, -384 or -512 hex (avn has no SHA-1).
-    fl = string.length(from_sha1)
+    fl = string.length(from_hash)
     if fl != 64 && fl != 96 && fl != 128 { return 0 - 1 }
-    return push_edit_(t_ptr, EDIT_COPY, path, "", 0, from_sha1, from_kind)
+    return push_edit_(t_ptr, EDIT_COPY, path, "", 0, from_hash, from_kind)
 }
 
 txn_edit_kind(t_ptr: ptr, i: int) -> int {

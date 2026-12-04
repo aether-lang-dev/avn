@@ -137,7 +137,7 @@ main() {
 
     // ---- Phase 1.2: rev blob `merged:` field encode/decode ------
 
-    // Encoder: source + multiple SHAs → "src:sha1,sha2,sha3"
+    // Encoder: source + multiple SHAs → "src:hash1,hash2,hash3"
     enc_three = repo_storage.format_merged_field("main", "${sha_src_a}\n${sha_src_b}\n${sha_src_c}\n")
     fails = fails + expect_str("encode 3 SHAs",
         enc_three, "main:${sha_src_a},${sha_src_b},${sha_src_c}")

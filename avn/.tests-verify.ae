@@ -14,7 +14,7 @@ main() {
             driver("test_verify_driver.ae")
             output("test_verify_driver")
     
-            // Stage 1: fixture sha1 server. Stage 2 (sha256) spawned
+            // Stage 1: fixture server, default hash (sha256). Stage 2 spawned
             // inline by the driver after killing the fixture (via PID).
             binary_under_test("avn") {
                 path("target/build/avn/bin/avn")

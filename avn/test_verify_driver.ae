@@ -1,7 +1,7 @@
 // Copyright 2026 Paul Hammant (portions).
 // Apache License, Version 2.0 — see LICENSE.
 //
-// Aether driver for avn verify (sha1 + sha256 + tamper detection).
+// Aether driver for avn verify (primary + secondary hashes + tamper detection).
 // Round 251. Migrated from avn/test_verify.sh.
 
 import std.spec
@@ -35,7 +35,7 @@ main() {
     url        = string.concat("http://127.0.0.1:", string.concat(port_s, "/demo"))
     base       = string.concat("http://127.0.0.1:", string.concat(port_s, "/repos/demo"))
 
-    // (A) verify HEAD + verify --rev 1 on sha1 repo
+    // (A) verify HEAD + verify --rev 1 on the default (sha256) repo
     verify_head = string.concat(avn_bin, " verify ")
     verify_head = string.concat(verify_head, url)
     verify_head = string.concat(verify_head, " 2>&1 | grep -c '^verify: OK' || true")
@@ -125,15 +125,15 @@ main() {
     cleanup_sha256 = string.concat(cleanup_sha256, " ")
     cleanup_sha256 = string.concat(cleanup_sha256, wc2)
 
-    spec.describe(fw, "avn verify (sha1 + sha256 + tamper)") {
+    spec.describe(fw, "avn verify (primary + secondaries + tamper)") {
 
         // (A)
-        spec.it("verify HEAD on sha1 repo prints OK") callback {
+        spec.it("verify HEAD on the default repo prints OK") callback {
             out, _, _ = sh(verify_head)
             testing.expect_stdout_contains(out, "1", "1 OK line")
         }
 
-        spec.it("verify --rev 1 on sha1 repo prints OK") callback {
+        spec.it("verify --rev 1 on the default repo prints OK") callback {
             out, _, _ = sh(verify_r1)
             testing.expect_stdout_contains(out, "1", "1 OK line")
         }

@@ -127,11 +127,11 @@ parse_line_value(body: string, key: string) {
     return ""
 }
 
-rev_root_sha1(repo: string, rev: int) {
+rev_root_hash(repo: string, rev: int) {
     raw = util.io_read_file(rev_file_path(repo, rev))
     if string.length(raw) == 0 { return "" }
-    rev_blob_sha1 = string.trim(raw)
-    rev_body = repo_storage.rep_read_blob(repo, rev_blob_sha1)
+    rev_blob_hash = string.trim(raw)
+    rev_body = repo_storage.rep_read_blob(repo, rev_blob_hash)
     root = parse_line_value(rev_body, "root")
     root_copy = string.concat("", root)
     repo_storage.rep_free(rev_body)
@@ -148,7 +148,7 @@ fsfs_head_rev(repo: string) {
 
 commit_txn(repo: string, txn: ptr, author: string, logmsg: string) {
     base_rev = repo_storage.txn_base_rev(txn)
-    base_root = rev_root_sha1(repo, base_rev)
+    base_root = rev_root_hash(repo, base_rev)
     if string.length(base_root) == 0 { return -1 }
     new_root = repo_storage.rebuild_dir(repo, base_root, "", txn)
     if string.length(new_root) == 0 { return -1 }

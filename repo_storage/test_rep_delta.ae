@@ -162,33 +162,33 @@ test_roundtrip_(repo: string) {
     b1 = base_v1_()
     b2 = base_v2_(b1)
 
-    sha1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
-    fails = fails + expect_ne("rt: sha1 written", string.length(sha1), 0)
+    hash1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
+    fails = fails + expect_ne("rt: hash1 written", string.length(hash1), 0)
 
-    sha2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
-                                              sha1, b1, string.length(b1))
-    fails = fails + expect_ne("rt: sha2 written", string.length(sha2), 0)
+    hash2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
+                                              hash1, b1, string.length(b1))
+    fails = fails + expect_ne("rt: hash2 written", string.length(hash2), 0)
 
-    // Sanity: sha2 != sha1 (different content).
-    if string.equals(sha1, sha2) == 1 {
-        println("FAIL rt: sha1 == sha2 (content collision unexpected)")
+    // Sanity: hash2 != hash1 (different content).
+    if string.equals(hash1, hash2) == 1 {
+        println("FAIL rt: hash1 == hash2 (content collision unexpected)")
         fails = fails + 1
     }
 
     // Tag byte must be 'D' (delta — small edit, smaller than raw).
-    tag = rep_tag_byte(repo, sha2)
-    fails = fails + expect_int("rt: sha2 tag is 'D'", tag, 68)
+    tag = rep_tag_byte(repo, hash2)
+    fails = fails + expect_int("rt: hash2 tag is 'D'", tag, 68)
 
-    // Bare sha1 (the raw base) round-trips cleanly — confirms the
+    // Bare hash1 (the raw base) round-trips cleanly — confirms the
     // R-rep read path independently of the D-rep decode logic. If
     // this is wrong, the failure in the D-test below would compound.
-    back1 = repo_storage.rep_read_blob(repo, sha1)
-    fails = fails + expect_int("rt: rep_read_blob(sha1) length",
+    back1 = repo_storage.rep_read_blob(repo, hash1)
+    fails = fails + expect_int("rt: rep_read_blob(hash1) length",
                                  string.length(back1), string.length(b1))
 
     // Read back via rep_read_blob — must equal b2 bytes.
-    back = repo_storage.rep_read_blob(repo, sha2)
-    fails = fails + expect_str("rt: rep_read_blob(sha2) == b2", back, b2)
+    back = repo_storage.rep_read_blob(repo, hash2)
+    fails = fails + expect_str("rt: rep_read_blob(hash2) == b2", back, b2)
 
     return fails
 }
@@ -202,46 +202,46 @@ test_chain_(repo: string) {
     b2 = base_v2_(b1)
     b3 = base_v3_(b2)
 
-    sha1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
-    sha2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
-                                              sha1, b1, string.length(b1))
-    sha3 = repo_storage.rep_write_blob_delta(repo, b3, string.length(b3),
-                                              sha2, b2, string.length(b2))
+    hash1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
+    hash2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
+                                              hash1, b1, string.length(b1))
+    hash3 = repo_storage.rep_write_blob_delta(repo, b3, string.length(b3),
+                                              hash2, b2, string.length(b2))
 
-    fails = fails + expect_ne("chain: sha3 written", string.length(sha3), 0)
-    fails = fails + expect_int("chain: sha3 tag is 'D'",
-                                rep_tag_byte(repo, sha3), 68)
-    fails = fails + expect_int("chain: sha2 tag is 'D'",
-                                rep_tag_byte(repo, sha2), 68)
+    fails = fails + expect_ne("chain: hash3 written", string.length(hash3), 0)
+    fails = fails + expect_int("chain: hash3 tag is 'D'",
+                                rep_tag_byte(repo, hash3), 68)
+    fails = fails + expect_int("chain: hash2 tag is 'D'",
+                                rep_tag_byte(repo, hash2), 68)
 
-    // Reading sha3 must walk sha3 → sha2 → sha1 and reconstruct b3.
-    back = repo_storage.rep_read_blob(repo, sha3)
-    fails = fails + expect_str("chain: rep_read_blob(sha3) == b3", back, b3)
+    // Reading hash3 must walk hash3 → hash2 → hash1 and reconstruct b3.
+    back = repo_storage.rep_read_blob(repo, hash3)
+    fails = fails + expect_str("chain: rep_read_blob(hash3) == b3", back, b3)
 
     return fails
 }
 
 // Test 3 — missing base: write B2 delta(B1), then unlink B1's .rep
-// file. Reading sha2 must return "" gracefully (no crash, no
+// file. Reading hash2 must return "" gracefully (no crash, no
 // undefined behavior).
 test_missing_base_(repo: string) {
     fails = 0
     b1 = base_v1_()
     b2 = base_v2_(b1)
 
-    sha1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
-    sha2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
-                                              sha1, b1, string.length(b1))
-    fails = fails + expect_int("mb: sha2 tag is 'D'",
-                                rep_tag_byte(repo, sha2), 68)
+    hash1 = repo_storage.rep_write_blob(repo, b1, string.length(b1))
+    hash2 = repo_storage.rep_write_blob_delta(repo, b2, string.length(b2),
+                                              hash1, b1, string.length(b1))
+    fails = fails + expect_int("mb: hash2 tag is 'D'",
+                                rep_tag_byte(repo, hash2), 68)
 
     // Confirm read succeeds first.
-    pre_ = repo_storage.rep_read_blob(repo, sha2)
+    pre_ = repo_storage.rep_read_blob(repo, hash2)
     fails = fails + expect_str("mb: pre-unlink read OK", pre_, b2)
 
-    // Now unlink B1's .rep and re-read sha2.
-    rep_unlink(repo, sha1)
-    post_ = repo_storage.rep_read_blob(repo, sha2)
+    // Now unlink B1's .rep and re-read hash2.
+    rep_unlink(repo, hash1)
+    post_ = repo_storage.rep_read_blob(repo, hash2)
     fails = fails + expect_int("mb: post-unlink length 0", string.length(post_), 0)
 
     return fails
