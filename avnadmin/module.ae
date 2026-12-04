@@ -303,7 +303,7 @@ create_bare_(repo: string, algos_spec: string) -> int {
     if util.io_mkdir_p("${repo}/revs") != 0 { return 0 - 1 }
 
     spec = algos_spec
-    if string.length(spec) == 0 { spec = "sha1" }
+    if string.length(spec) == 0 { spec = "sha256" }
 
     n = algos_count(spec)
     i = 0
@@ -492,7 +492,7 @@ avnadmin_load(repo: string, in_fd: int) -> int {
     rep_count = expect_tagged_int_(in_fd, "REP-COUNT")
     if rep_count == TAG_SENTINEL { return 0 - 1 }
 
-    if avnadmin_create_bare(repo, "sha1") != 0 { return 0 - 1 }
+    if avnadmin_create_bare(repo, "sha256") != 0 { return 0 - 1 }
 
     i = 0
     while i < rep_count {

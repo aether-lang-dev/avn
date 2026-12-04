@@ -23,7 +23,6 @@ import std.string
 import std.config
 import std.json
 import std.cryptography
-import extra.cryptography.legacy.digest as legacy
 import std.intarr
 import std.list
 import std.io
@@ -1261,8 +1260,8 @@ remote_head(base_url: string, repo_name: string) -> (int, string) {
 }
 
 // Returns the server's primary content-address algorithm, or "" on
-// failure. Pre-Phase-6.1 servers omit the field; the Aether parser
-// defaults to "sha1".
+// failure. A server that omits the field means SHA-256, avn's only
+// content hash.
 remote_hash_algo(base_url: string, repo_name: string) -> string {
     body = get_200(url_info(base_url, repo_name))
     if string.length(body) == 0 { return "" }
@@ -1700,15 +1699,14 @@ remote_parse_rev_sha_response(body: string) -> string {
     return s
 }
 
-// Parse {"hash_algo": "sha1" | "sha256"} → algo name. Older
-// servers (pre Phase 6.1) omit the field; in that case we default
-// to "sha1" so callers can forge ahead.
+// Parse {"hash_algo": "sha256" | ...} → algo name. A server that omits
+// the field means "sha256".
 // Returns "" only on malformed JSON / empty body.
 remote_parse_hash_algo(body: string) -> string {
     if string.length(body) == 0 { return "" }
     root, err = json.parse(body)
     if string.length(err) > 0 { return "" }
-    result = "sha1"
+    result = "sha256"
     h, gerr = json.object_get(root, "hash_algo")
     if string.length(gerr) == 0 {
         s, _ = json.get_string(h)
@@ -2282,12 +2280,6 @@ sort_entries_(names: ptr, kinds: ptr, shas: ptr, n: int) {
 
 // Hash with the algo and return ("", err) on failure.
 local_hash(algo: string, data: string, length: int) -> string {
-    if cryptography.legacy_algorithm(algo) == 1 {
-        // SHA-1 left std.cryptography for aether-extra-cryptography.
-        ld, lerr = legacy.hash_hex(algo, string.bytes(data)[0..length])
-        if string.length(lerr) > 0 { return "" }
-        return ld
-    }
     digest, err = cryptography.hash_hex(algo, string.bytes(data)[0..length])
     if string.length(err) > 0 { return "" }
     return digest

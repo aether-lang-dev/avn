@@ -63,7 +63,7 @@ fsfs_init(path: string) {
     if string.length(merr) != 0 { return 11 }
     merr = fs.mkdir_p("${path}/revs")
     if string.length(merr) != 0 { return 12 }
-    rc = util.io_write_atomic("${path}/format", "svnae-fsfs-1\n", 13)
+    rc = util.io_write_atomic("${path}/format", "svnae-fsfs-1 sha256\n", 20)
     if rc != 0 { return rc }
     db, oerr = sqlite.open("${path}/rep-cache.db")
     if string.length(oerr) > 0 { return 3 }

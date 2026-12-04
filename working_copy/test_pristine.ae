@@ -50,10 +50,10 @@ main() {
     small = "hello\n"
     sha = working_copy.wc_pristine_put(wc, small, 6)
     sha_copy = string.concat("", sha)
-    fails = fails + expect_int("sha length 40", string.length(sha_copy), 40)
-    // sha1sum "hello\n" => f572d396fae9206628714fb2ce00f72e94f2258f
+    fails = fails + expect_int("sha length 64", string.length(sha_copy), 64)
+    // sha256sum "hello\n" => 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03
     fails = fails + expect_str("sha of 'hello\\n'", sha_copy,
-                               "f572d396fae9206628714fb2ce00f72e94f2258f")
+                               "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03")
 
     fails = fails + expect_int("has() = 1",  working_copy.wc_pristine_has (wc, sha_copy), 1)
     fails = fails + expect_int("size() = 6", working_copy.wc_pristine_size(wc, sha_copy), 6)

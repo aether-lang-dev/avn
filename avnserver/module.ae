@@ -3598,7 +3598,7 @@ path_change_entry_json(action: string, path: string) -> string {
     return out
 }
 
-// {"primary":{"algo":"sha1","hash":"..."},"secondaries":[
+// {"primary":{"algo":"sha256","hash":"..."},"secondaries":[
 // — everything up to the opening of the secondaries array.
 hashes_prelude_json(algo: string, primary_hash: string) -> string {
     out = "{\"primary\":{\"algo\":"

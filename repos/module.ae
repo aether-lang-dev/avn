@@ -1430,7 +1430,7 @@ repos_format_line(repo: string) -> string {
 
 // Primary hash name for this repo, as declared by
 // $repo/format's first line ("svnae-fsfs-1 sha1" / "... sha256" /
-// "... sha1,sha256" etc.). Returns "sha1" as a safe default for
+// "... sha256,sha512" etc.). Returns "sha256" as the default for
 // missing file, empty line, or any parse trouble.
 extern format_primary_hash(format_line: string) -> string
 extern format_secondary_count(format_line: string) -> int
@@ -1438,9 +1438,9 @@ extern format_secondary_hash(format_line: string, i: int) -> string
 
 repo_primary_hash(repo: string) -> string {
     line = repos_format_line(repo)
-    if string.length(line) == 0 { return "sha1" }
+    if string.length(line) == 0 { return "sha256" }
     primary = format_primary_hash(line)
-    if string.length(primary) == 0 { return "sha1" }
+    if string.length(primary) == 0 { return "sha256" }
     return string.copy(primary)
 }
 

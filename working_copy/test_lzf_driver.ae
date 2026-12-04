@@ -64,7 +64,7 @@ main() {
     prep_out, prep_st, _ = sh(prep)
 
     // Snapshot the local file's sha + the remote cat for comparison.
-    local_sha_cmd = string.concat("sha1sum ", wc)
+    local_sha_cmd = string.concat("sha256sum ", wc)
     local_sha_cmd = string.concat(local_sha_cmd, "/BIGTEXT | cut -d' ' -f1")
 
     // avn cat reads the stored (zlib-at-rest) blob back — no lzf on
@@ -72,7 +72,7 @@ main() {
     remote_sha_cmd = avn_bin
     remote_sha_cmd = string.concat(remote_sha_cmd, " cat ")
     remote_sha_cmd = string.concat(remote_sha_cmd, url)
-    remote_sha_cmd = string.concat(remote_sha_cmd, " BIGTEXT | sha1sum | cut -d' ' -f1")
+    remote_sha_cmd = string.concat(remote_sha_cmd, " BIGTEXT | sha256sum | cut -d' ' -f1")
 
     line_count_cmd = avn_bin
     line_count_cmd = string.concat(line_count_cmd, " cat ")
@@ -90,9 +90,9 @@ main() {
         spec.it("remote-stored content matches the local file byte-for-byte") callback {
             lout, _, _ = sh(local_sha_cmd)
             rout, _, _ = sh(remote_sha_cmd)
-            // Both are sha1 hex of the same bytes — must be equal.
+            // Both are sha256 hex of the same bytes — must be equal.
             testing.expect_stdout_contains(rout, string.trim(lout),
-                "remote BIGTEXT sha1 == local BIGTEXT sha1 (lzf upload stored intact)")
+                "remote BIGTEXT sha256 == local BIGTEXT sha256 (lzf upload stored intact)")
         }
 
         spec.it("stored content is the full 200 lines (not NUL-truncated)") callback {

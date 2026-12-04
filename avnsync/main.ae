@@ -185,11 +185,11 @@ files_insert_(db: ptr, path: string, sha: string, local_hash: string,
     return ""
 }
 
-// SHA-1 hex of bytes — matches avn's primary-hash default for
-// content addressing. Same algo on both sides means no per-file
-// re-hash on first push (compare local_hash with server's sha).
-sha1_hex_(data: string, length: int) -> string {
-    return openssl.crypto_hash_hex("sha1", data, length)
+// SHA-256 hex of bytes — avn's content hash (it has no SHA-1).
+// Same algo on both sides means no per-file re-hash on first push
+// (compare local_hash with server's sha).
+content_hash_(data: string, length: int) -> string {
+    return openssl.crypto_hash_hex("sha256", data, length)
 }
 
 // ---- recursive checkout --------------------------------------
@@ -267,7 +267,7 @@ checkout_recurse_(base: string, repo: string, rev: int,
                 client.remote_list_free(L)
                 return string.concat("write_binary failed: ", werr)
             }
-            hash = sha1_hex_(body, blen)
+            hash = content_hash_(body, blen)
             ie = files_insert_(db, rel_path, hash, hash, 0, "clean")
             if string.length(ie) > 0 {
                 client.remote_list_free(L)
@@ -571,7 +571,7 @@ cmd_status_() -> int {
                     println("  ? ${path} — read failed: ${rerr}")
                 }
                 if string.length(rerr) == 0 {
-                    cur_hash = sha1_hex_(content, clen)
+                    cur_hash = content_hash_(content, clen)
                     if string.equals(cur_hash, local_hash) == 1 {
                         clean_n = clean_n + 1
                     }
@@ -791,7 +791,7 @@ cmd_pull_() -> int {
                     if file_exists(disk) == 1 {
                         cur, clen, rerr = fs.read_binary(disk)
                         cur_hash = ""
-                        if string.length(rerr) == 0 { cur_hash = sha1_hex_(cur, clen) }
+                        if string.length(rerr) == 0 { cur_hash = content_hash_(cur, clen) }
                         if string.equals(cur_hash, tracked_hash) == 1 {
                             system("rm -f '${disk}'")
                             files_delete_(db, path)
@@ -814,7 +814,7 @@ cmd_pull_() -> int {
                 // Fetch HEAD content for this path.
                 body = client.remote_cat(base, repo, head_rev, path)
                 blen = string.length(body)
-                new_hash = sha1_hex_(body, blen)
+                new_hash = content_hash_(body, blen)
 
                 tracked_hash = files_lookup_hash_(db, path)
 
@@ -822,7 +822,7 @@ cmd_pull_() -> int {
                 local_hash_now = ""
                 if file_exists(disk) == 1 {
                     cur, clen, rerr = fs.read_binary(disk)
-                    if string.length(rerr) == 0 { local_hash_now = sha1_hex_(cur, clen) }
+                    if string.length(rerr) == 0 { local_hash_now = content_hash_(cur, clen) }
                 }
                 is_locally_modified = 0
                 if string.length(tracked_hash) > 0 {
@@ -951,7 +951,7 @@ cmd_push_() -> int {
             if file_exists(disk) == 1 {
                 content, clen, rerr = fs.read_binary(disk)
                 cur_hash = ""
-                if string.length(rerr) == 0 { cur_hash = sha1_hex_(content, clen) }
+                if string.length(rerr) == 0 { cur_hash = content_hash_(content, clen) }
                 if string.equals(cur_hash, local_hash) == 0 {
                     modified_paths = string.concat(modified_paths, path)
                     modified_paths = string.concat(modified_paths, "\n")
@@ -1216,7 +1216,7 @@ update_pushed_(db: ptr, sync_dir: string, paths: string, _unused: string) -> int
             disk = string.concat(disk, path)
             content, clen, rerr = fs.read_binary(disk)
             new_hash = ""
-            if string.length(rerr) == 0 { new_hash = sha1_hex_(content, clen) }
+            if string.length(rerr) == 0 { new_hash = content_hash_(content, clen) }
             // INSERT OR REPLACE — covers both modified (existing
             // row) and new (no row yet).
             files_insert_(db, path, new_hash, new_hash, 0, "clean")

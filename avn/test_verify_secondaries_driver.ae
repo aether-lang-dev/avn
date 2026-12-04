@@ -39,7 +39,7 @@ main() {
     base  = string.concat("http://127.0.0.1:", string.concat(port, "/repos/demo"))
     pidf  = "/tmp/avn_test_sec_srv.pid"
 
-    // Setup: rm + avnadmin create --algos sha256,sha1
+    // Setup: rm + avnadmin create --algos sha256,sha512
     setup = string.concat("rm -rf ", repo)
     setup = string.concat(setup, " ")
     setup = string.concat(setup, wc)
@@ -47,7 +47,7 @@ main() {
     setup = string.concat(setup, admin_bin)
     setup = string.concat(setup, " create ")
     setup = string.concat(setup, repo)
-    setup = string.concat(setup, " --algos sha256,sha1 >/dev/null")
+    setup = string.concat(setup, " --algos sha256,sha512 >/dev/null")
 
     cat_format = string.concat("cat ", repo)
     cat_format = string.concat(cat_format, "/format")
@@ -108,7 +108,7 @@ main() {
 
     corrupt_sec_for_sha = "sha=$(cat /tmp/avn_test_sec_sha); sqlite3 "
     corrupt_sec_for_sha = string.concat(corrupt_sec_for_sha, repo)
-    corrupt_sec_for_sha = string.concat(corrupt_sec_for_sha, "/rep-cache.db \"UPDATE rep_cache_sec SET secondary_hash='0000000000000000000000000000000000000000' WHERE algo='sha1' AND primary_hash='$sha'\"")
+    corrupt_sec_for_sha = string.concat(corrupt_sec_for_sha, "/rep-cache.db \"UPDATE rep_cache_sec SET secondary_hash='0000000000000000000000000000000000000000' WHERE algo='sha512' AND primary_hash='$sha'\"")
 
     verify_default_after_tamper = string.concat(avn_bin, " verify ")
     verify_default_after_tamper = string.concat(verify_default_after_tamper, url)
@@ -125,14 +125,14 @@ main() {
     spec.describe(fw, "multi-algo secondary verification") {
 
         // (A) repo creation + format + rep file widths
-        spec.it("setup: create sha256,sha1 repo via avnadmin") callback {
+        spec.it("setup: create sha256,sha512 repo via avnadmin") callback {
             _, st, _ = sh(setup)
             testing.expect_exit(st, 0, "avnadmin create exit 0")
         }
 
-        spec.it("(A) format line is 'svnae-fsfs-1 sha256,sha1'") callback {
+        spec.it("(A) format line is 'svnae-fsfs-1 sha256,sha512'") callback {
             out, _, _ = sh(cat_format)
-            testing.expect_stdout_contains(out, "svnae-fsfs-1 sha256,sha1",
+            testing.expect_stdout_contains(out, "svnae-fsfs-1 sha256,sha512",
                 "format line")
         }
 
@@ -150,12 +150,12 @@ main() {
         }
 
         // (B) /hashes/<path> shows both
-        spec.it("(B) /hashes/note.txt shows sha256 + sha1") callback {
+        spec.it("(B) /hashes/note.txt shows sha256 + sha512") callback {
             out, _, _ = sh(hashes_curl)
             testing.expect_stdout_contains(out, "\"algo\":\"sha256\"",
                 "sha256 advertised")
-            testing.expect_stdout_contains(out, "\"algo\":\"sha1\"",
-                "sha1 advertised")
+            testing.expect_stdout_contains(out, "\"algo\":\"sha512\"",
+                "sha512 advertised")
         }
 
         // (C) rep_cache_sec table populated
@@ -188,7 +188,7 @@ main() {
                 "1 file(s) reported")
         }
 
-        // (F) tamper: corrupt sha1 secondary for note.txt
+        // (F) tamper: corrupt sha512 secondary for note.txt
         spec.it("(F) capture note.txt primary hash") callback {
             _, st, _ = sh(fetch_sha)
             testing.expect_exit(st, 0, "fetch sha exit 0")

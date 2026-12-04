@@ -177,8 +177,11 @@ local_dir_entry_kind(dir_body: string, name: string) {
             i = i + 1
         }
         line = string.substring(dir_body, ls, i)
-        if string.length(line) >= 44 {
-            ln = string.substring(line, 43, string.length(line))
+        // "<kind> <hash> <name>": the name after the second space, so the
+        // hash may be any length (SHA-256 64 hex, -512 128).
+        sp2 = string.index_of_from(line, " ", 2)
+        if sp2 > 0 {
+            ln = string.substring(line, sp2 + 1, string.length(line))
             if string.equals(ln, name) == 1 {
                 return string.substring(line, 0, 1)
             }
@@ -199,10 +202,11 @@ local_dir_entry_sha1(dir_body: string, name: string) {
             i = i + 1
         }
         line = string.substring(dir_body, ls, i)
-        if string.length(line) >= 44 {
-            ln = string.substring(line, 43, string.length(line))
+        sp2 = string.index_of_from(line, " ", 2)
+        if sp2 > 0 {
+            ln = string.substring(line, sp2 + 1, string.length(line))
             if string.equals(ln, name) == 1 {
-                return string.substring(line, 2, 42)
+                return string.substring(line, 2, sp2)
             }
         }
         i = i + 1

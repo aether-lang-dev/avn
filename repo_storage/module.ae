@@ -1226,7 +1226,7 @@ filter_dir(repo: string, src_sha: string, prefix: string,
 //   "svnae-fsfs-1 sha256,sha1,blake"   (many secondaries)
 //
 // Exports:
-//   format_primary_hash(line) -> string   ("" if absent → caller uses "sha1")
+//   format_primary_hash(line) -> string   ("" if absent → caller uses "sha256")
 //   format_secondary_count(line) -> int
 //   format_secondary_hash(line, i) -> string  ("" if i out of range)
 
@@ -3611,7 +3611,9 @@ txn_delete(t_ptr: ptr, path: string) -> int {
 
 txn_copy(t_ptr: ptr, path: string, from_sha1: string, from_kind: int) -> int {
     if t_ptr == null { return 0 - 1 }
-    if string.length(from_sha1) != 40 { return 0 - 1 }
+    // A content hash: SHA-256, -384 or -512 hex (avn has no SHA-1).
+    fl = string.length(from_sha1)
+    if fl != 64 && fl != 96 && fl != 128 { return 0 - 1 }
     return push_edit_(t_ptr, EDIT_COPY, path, "", 0, from_sha1, from_kind)
 }
 

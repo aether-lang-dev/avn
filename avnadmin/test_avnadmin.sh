@@ -25,7 +25,7 @@ rm -rf "$REPO1" "$REPO2" "$DUMP"
 # --- create ---
 "$ADMIN_BIN" create "$REPO1"
 tlib_check "format file exists"     "present"           "$(test -f "$REPO1/format" && echo present || echo absent)"
-tlib_check "format contents"        "svnae-fsfs-1 sha1" "$(cat "$REPO1/format")"
+tlib_check "format contents"        "svnae-fsfs-1 sha256" "$(cat "$REPO1/format")"
 tlib_check "initial head is 0"      "0"                 "$(cat "$REPO1/head")"
 
 # --- populate (via seeder, which uses the Phase 3.3 API directly) ---

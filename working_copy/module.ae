@@ -23,7 +23,6 @@
 import contrib.sqlite
 import std.collections
 import std.cryptography
-import extra.cryptography.legacy.digest as legacy
 import std.encoding
 import std.fs
 import std.io
@@ -162,10 +161,10 @@ wc_checkout(base_url: string, repo_name: string,
     wc_db_set_info(db, "base_rev", "${rev}")
 
     // Record the server's content-address algo so this WC's local
-    // pristine store + modification-detection logic match. Defaults
-    // to sha1 if the server doesn't advertise (pre-Phase-6.1).
+    // pristine store + modification-detection logic match. SHA-256
+    // when the server doesn't say (avn has no SHA-1: dropped).
     algo = client.remote_hash_algo(base_url, repo_name)
-    if string.length(algo) == 0 { algo = "sha1" }
+    if string.length(algo) == 0 { algo = "sha256" }
     algo = string.copy(algo)
     wc_db_set_info(db, "hash_algo", algo)
 
@@ -2392,15 +2391,15 @@ wc_pending_merge_clear(wc_root: string) -> int {
 
 
 // Read the wc's configured hash algorithm from .svn/wc.db's info
-// table. Returns "sha1" when the DB is missing, the info row is
+// table. Returns "sha256" when the DB is missing, the info row is
 // absent, or the stored value is empty — mirrors the C wrapper's
 // fallback that every caller relied on. The concrete caller never
 // sees an empty string.
 wc_hash_algo(wc_root: string) -> string {
     db, oerr = sqlite.open("${wc_root}/.svn/wc.db")
-    if string.length(oerr) > 0 { return "sha1" }
+    if string.length(oerr) > 0 { return "sha256" }
     stmt, perr = sqlite.prepare(db, "SELECT value FROM info WHERE key = ?")
-    if string.length(perr) > 0 { sqlite.close(db); return "sha1" }
+    if string.length(perr) > 0 { sqlite.close(db); return "sha256" }
     sqlite.bind_text(stmt, 1, "hash_algo")
     rc, _ = sqlite.step(stmt, db)
     algo = ""
@@ -2410,7 +2409,7 @@ wc_hash_algo(wc_root: string) -> string {
     }
     sqlite.finalize(stmt)
     sqlite.close(db)
-    if string.length(algo) == 0 { return "sha1" }
+    if string.length(algo) == 0 { return "sha256" }
     return algo
 }
 
@@ -2426,15 +2425,7 @@ wc_hash_algo(wc_root: string) -> string {
 // the hex digest, or "" on failure.
 wc_hash_bytes(wc_root: string, data: string, length: int) -> string {
     algo = wc_hash_algo(wc_root)
-    if string.equals(algo, "sha256") == 1 {
-        digest, err = cryptography.sha256_hex(string.bytes(data)[0..length])
-        if string.length(err) > 0 { return "" }
-        return digest
-    }
-    // sha1 is the default for anything else (including "sha1" and
-    // legacy empty). SHA-1 left Aether's std (aether#3976) for the
-    // aether-extra-cryptography package; Subversion still names it.
-    digest, err = legacy.sha1_hex(string.bytes(data)[0..length])
+    digest, err = cryptography.hash_hex(algo, string.bytes(data)[0..length])
     if string.length(err) > 0 { return "" }
     return digest
 }

@@ -6,7 +6,8 @@
 # Phase 6.1: pluggable hash algorithms.
 #
 # Covers:
-#   (A) default repo uses sha1 and rep files are 40-char hex
+#   (A) default repo uses sha256 and rep files are 64-char hex; sha1 is
+#       refused (avn has no SHA-1)
 #   (B) avnadmin create --algos sha256 writes a format file recording it
 #   (C) rep files under that repo are 64-char hex
 #   (D) server's /info advertises the algo
@@ -17,14 +18,19 @@ source "$(dirname "$0")/../tests/lib.sh"
 
 PORT="${PORT:-9520}"
 
-# --- (A) default (sha1) repo ---
+# --- (A) default repo: sha256; sha1 refused ---
+REPO_DEF=/tmp/avn_test_hash_repo_default
+rm -rf "$REPO_DEF"
+"$ADMIN_BIN" create "$REPO_DEF" >/dev/null
+tlib_check "default format line"    "svnae-fsfs-1 sha256"   "$(cat "$REPO_DEF/format")"
+ls "$REPO_DEF/reps"/*/*/*.rep >/dev/null 2>&1 || { echo "no rep files"; exit 1; }
+rep_name=$(basename "$(ls "$REPO_DEF/reps"/*/*/*.rep | head -1)" .rep)
+tlib_check "default rep hex length" "64"                  "${#rep_name}"
+rm -rf "$REPO_DEF"
 REPO_SHA1=/tmp/avn_test_hash_repo_sha1
 rm -rf "$REPO_SHA1"
-"$ADMIN_BIN" create "$REPO_SHA1" >/dev/null
-tlib_check "sha1 format line"    "svnae-fsfs-1 sha1"   "$(cat "$REPO_SHA1/format")"
-ls "$REPO_SHA1/reps"/*/*/*.rep >/dev/null 2>&1 || { echo "no rep files"; exit 1; }
-rep_name=$(basename "$(ls "$REPO_SHA1/reps"/*/*/*.rep | head -1)" .rep)
-tlib_check "sha1 rep hex length" "40"                  "${#rep_name}"
+if "$ADMIN_BIN" create "$REPO_SHA1" --algos sha1 >/dev/null 2>&1; then sha1_rc=0; else sha1_rc=1; fi
+tlib_check "create --algos sha1 refused" "1" "$sha1_rc"
 rm -rf "$REPO_SHA1"
 
 # --- (B, C) sha256 repo ---
