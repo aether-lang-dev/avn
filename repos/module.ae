@@ -84,23 +84,23 @@ repos_log(repo: string) -> ptr {
 }
 repos_log_count (lg: ptr) -> int {
     if lg == null { return 0 }
-    return client.packed_log_count(lg)
+    return client.packed_log_count(string.from_ptr(lg)!)
 }
 repos_log_rev   (lg: ptr, i: int) -> int {
     if lg == null { return 0 - 1 }
-    return client.packed_log_rev(lg, i)
+    return client.packed_log_rev(string.from_ptr(lg)!, i)
 }
 repos_log_author(lg: ptr, i: int) -> string {
     if lg == null { return "" }
-    return client.packed_log_author(lg, i)
+    return client.packed_log_author(string.from_ptr(lg)!, i)
 }
 repos_log_date  (lg: ptr, i: int) -> string {
     if lg == null { return "" }
-    return client.packed_log_date(lg, i)
+    return client.packed_log_date(string.from_ptr(lg)!, i)
 }
 repos_log_msg   (lg: ptr, i: int) -> string {
     if lg == null { return "" }
-    return client.packed_log_msg(lg, i)
+    return client.packed_log_msg(string.from_ptr(lg)!, i)
 }
 repos_log_free  (lg: ptr) { return 0 }
 
@@ -113,15 +113,15 @@ repos_list(repo: string, rev: int, path: string) -> ptr {
 }
 repos_list_count(L: ptr) -> int {
     if L == null { return 0 }
-    return client.packed_list_count(L)
+    return client.packed_list_count(string.from_ptr(L)!)
 }
 repos_list_name (L: ptr, i: int) -> string {
     if L == null { return "" }
-    return client.packed_list_name(L, i)
+    return client.packed_list_name(string.from_ptr(L)!, i)
 }
 repos_list_kind (L: ptr, i: int) -> string {
     if L == null { return "" }
-    return client.packed_list_kind(L, i)
+    return client.packed_list_kind(string.from_ptr(L)!, i)
 }
 repos_list_free (L: ptr) { return 0 }
 
@@ -134,19 +134,19 @@ repos_info_rev(repo: string, rev: int) -> ptr {
 }
 repos_info_rev_num(I: ptr) -> int {
     if I == null { return 0 - 1 }
-    return client.packed_info_rev(I)
+    return client.packed_info_rev(string.from_ptr(I)!)
 }
 repos_info_author(I: ptr) -> string {
     if I == null { return "" }
-    return client.packed_info_author(I)
+    return client.packed_info_author(string.from_ptr(I)!)
 }
 repos_info_date  (I: ptr) -> string {
     if I == null { return "" }
-    return client.packed_info_date(I)
+    return client.packed_info_date(string.from_ptr(I)!)
 }
 repos_info_msg   (I: ptr) -> string {
     if I == null { return "" }
-    return client.packed_info_msg(I)
+    return client.packed_info_msg(string.from_ptr(I)!)
 }
 repos_info_free  (I: ptr) { return 0 }
 
@@ -160,15 +160,15 @@ repos_paths_changed(repo: string, rev: int) -> ptr {
 }
 repos_paths_count (P: ptr) -> int {
     if P == null { return 0 }
-    return client.packed_paths_count(P)
+    return client.packed_paths_count(string.from_ptr(P)!)
 }
 repos_paths_path  (P: ptr, i: int) -> string {
     if P == null { return "" }
-    return client.packed_paths_path(P, i)
+    return client.packed_paths_path(string.from_ptr(P)!, i)
 }
 repos_paths_action(P: ptr, i: int) -> string {
     if P == null { return "" }
-    return client.packed_paths_action(P, i)
+    return client.packed_paths_action(string.from_ptr(P)!, i)
 }
 repos_paths_free  (P: ptr) { return 0 }
 
@@ -181,19 +181,19 @@ repos_blame(repo: string, target_rev: int, path: string) -> ptr {
 }
 blame_count (B: ptr) -> int {
     if B == null { return 0 }
-    return client.packed_blame_count(B)
+    return client.packed_blame_count(string.from_ptr(B)!)
 }
 blame_rev   (B: ptr, i: int) -> int {
     if B == null { return 0 - 1 }
-    return client.packed_blame_rev(B, i)
+    return client.packed_blame_rev(string.from_ptr(B)!, i)
 }
 blame_author(B: ptr, i: int) -> string {
     if B == null { return "" }
-    return client.packed_blame_author(B, i)
+    return client.packed_blame_author(string.from_ptr(B)!, i)
 }
 blame_text  (B: ptr, i: int) -> string {
     if B == null { return "" }
-    return client.packed_blame_text(B, i)
+    return client.packed_blame_text(string.from_ptr(B)!, i)
 }
 blame_free  (B: ptr) { return 0 }
 
@@ -1256,7 +1256,9 @@ resolve_sha(repo: string, root_sha: string, path: string) -> string {
 // (rev, path) → kind / sha. Convenience for callers that don't already
 // have the rev's root_sha looked up (svnserver handlers, copy_parse,
 // acl_subtree). Round 76 retired the C-side repos_resolve in
-// favour of these two exports — same name, same shape.
+// favour of these two exports. Named *_at_rev, not repos_resolve_*: a
+// module's prefixed name answers to its short one, so repos_resolve_kind
+// was a second `repos.resolve_kind` beside the root-sha one (E0305).
 
 resolve_root_for_rev_(repo: string, rev: int) -> string {
     v = repos_rev_field(repo, rev, "root")
@@ -1264,13 +1266,13 @@ resolve_root_for_rev_(repo: string, rev: int) -> string {
     return string.copy(v)
 }
 
-repos_resolve_kind(repo: string, rev: int, path: string) -> int {
+resolve_kind_at_rev(repo: string, rev: int, path: string) -> int {
     root = resolve_root_for_rev_(repo, rev)
     if string.length(root) == 0 { return 0 }
     return parse_kind(resolve_pair(repo, root, path))
 }
 
-repos_resolve_sha(repo: string, rev: int, path: string) -> string {
+resolve_sha_at_rev(repo: string, rev: int, path: string) -> string {
     root = resolve_root_for_rev_(repo, rev)
     if string.length(root) == 0 { return "" }
     return parse_sha(resolve_pair(repo, root, path))

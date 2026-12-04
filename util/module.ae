@@ -199,7 +199,7 @@ int_vec_set(a: ptr, i: int, value: int) -> int {
 // Append. Returns the same handle on success, OR a new handle if a
 // regrow was needed. Caller must update its variable to the
 // returned ptr. Returns null on OOM (callers can detect and bail).
-int_vec_add(a: ptr, value: int) -> ptr {
+int_vec_add(a: @into ptr, value: int) -> ptr {
     if a == null { return null }
     n   = intarr_get_unchecked(a, 0)
     cap = intarr_get_unchecked(a, 1)
@@ -524,7 +524,7 @@ struct SvnaeError {
 
 // Layout: 5 fields × 8 bytes = 40 bytes; round up to 64 for alignment
 // safety on 64-bit (the canonical *Struct test uses 64).
-error_create(code: int, msg: string, cause: ptr,
+error_create(code: int, msg: string, cause: @keep ptr,
              file: string, line: int) -> ptr {
     raw = malloc(64)
     if raw == null { return null }

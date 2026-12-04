@@ -383,14 +383,14 @@ avnadmin_create(repo: string, algos_spec: string) -> int {
 // =============================================================================
 
 fd_write_str_(fd: int, s: string) -> int {
-    return io.fd_write_n(fd, s, string.length(s))
+    return io.fd_write(fd, string.bytes(s)[0..string.length(s)])
 }
 
 fd_write_rep_body_(fd: int, repo: string, sha: string, size: int) -> int {
     if size == 0 { return 0 }
     body = repo_storage.rep_read_blob(repo, sha)
     if string.length(body) == 0 { return 0 - 1 }
-    return io.fd_write_n(fd, body, size)
+    return io.fd_write(fd, string.bytes(body)[0..size])
 }
 
 fd_load_rep_block_(fd: int, repo: string, expected_sha: string, size: int) -> int {

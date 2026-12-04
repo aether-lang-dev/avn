@@ -274,7 +274,7 @@ acl_subtree_rw(repo: string, rev: int, user: string,
     if acl_allows_mode(repo, rev, user, path, 1) == 0 { return 0 }
 
     // Only dirs have descendants.
-    kind = repos.repos_resolve_kind(repo, rev, path)
+    kind = repos.resolve_kind_at_rev(repo, rev, path)
     if kind != 100 { return 1 }   // 'd' = 100
 
     // repos_list wants "/" for the root; the C-side convention
@@ -342,13 +342,13 @@ based_on_check(req: ptr, res: ptr, repo: string, head_rev: int,
                       path: string, allow_missing_as_create: int) -> int {
     based_on = svnserver_request_header(req, "Svn-Based-On")
 
-    // repos_resolve_kind returns 0 on miss, else the kind byte.
-    kind = repos.repos_resolve_kind(repo, head_rev, path)
+    // resolve_kind_at_rev returns 0 on miss, else the kind byte.
+    kind = repos.resolve_kind_at_rev(repo, head_rev, path)
     exists = 0
     cur_sha = ""
     if kind != 0 {
         exists = 1
-        cur_sha = string.copy(repos.repos_resolve_sha(repo, head_rev, path))
+        cur_sha = string.copy(repos.resolve_sha_at_rev(repo, head_rev, path))
     }
 
     if string.length(based_on) == 0 {
@@ -1454,9 +1454,9 @@ copy_from_body(req: ptr, repo: string) -> (int, int, string) {
         return -1, KIND_FORBIDDEN, "to_path outside branch spec"
     }
 
-    rkind = repos.repos_resolve_kind(repo, base_rev, from_path)
+    rkind = repos.resolve_kind_at_rev(repo, base_rev, from_path)
     if rkind == 0 { return -1, KIND_NOT_FOUND, "from_path not found at base_rev" }
-    from_sha = repos.repos_resolve_sha(repo, base_rev, from_path)
+    from_sha = repos.resolve_sha_at_rev(repo, base_rev, from_path)
     from_sha = string.copy(from_sha)
     from_kind_int = 0
     if rkind == 100 { from_kind_int = 1 }   // 'd'
@@ -2793,8 +2793,8 @@ handler_path_get(req: ptr, res: ptr) {
 
     // Merkle headers. Fetch kind+sha independently; both must exist
     // to set the header (mirrors the original C guard).
-    kind = repos.repos_resolve_kind(repo, rev, file_path)
-    sha = repos.repos_resolve_sha(repo, rev, file_path)
+    kind = repos.resolve_kind_at_rev(repo, rev, file_path)
+    sha = repos.resolve_sha_at_rev(repo, rev, file_path)
     if kind != 0 {
         if string.length(sha) > 0 {
             algo = repos.repo_primary_hash(repo)
@@ -2918,7 +2918,7 @@ handler_path_put(req: ptr, res: ptr) {
         return
     }
 
-    new_sha = repos.repos_resolve_sha(repo, new_rev, file_path)
+    new_sha = repos.resolve_sha_at_rev(repo, new_rev, file_path)
     http.response_set_status(res, 201)
     http.response_json(res, rev_sha_response_json(new_rev, new_sha))
 }
@@ -3012,8 +3012,8 @@ cat_handle(req: ptr, res: ptr, repo: string, rev: int,
 
     // Merkle headers. Fetching kind+sha does its own work; both
     // need to be non-empty to set the headers.
-    kind = repos.repos_resolve_kind(repo, rev, file_path)
-    sha = repos.repos_resolve_sha(repo, rev, file_path)
+    kind = repos.resolve_kind_at_rev(repo, rev, file_path)
+    sha = repos.resolve_sha_at_rev(repo, rev, file_path)
     if kind != 0 {
         if string.length(sha) > 0 {
             algo = repos.repo_primary_hash(repo)
@@ -3080,12 +3080,12 @@ hashes_handle(req: ptr, res: ptr, repo: string, rev: int,
 
     // Any kind (file or dir) is valid — we report primary + secondaries
     // of the node's content-sha. Just need existence.
-    kind = repos.repos_resolve_kind(repo, rev, target)
+    kind = repos.resolve_kind_at_rev(repo, rev, target)
     if kind == 0 {
         svnserver_respond_error(res, 404, "not found")
         return
     }
-    node_sha = repos.repos_resolve_sha(repo, rev, target)
+    node_sha = repos.resolve_sha_at_rev(repo, rev, target)
     node_sha = string.copy(node_sha)          // TLS snapshot
 
     algo = repos.repo_primary_hash(repo)
@@ -3166,12 +3166,12 @@ list_handle(req: ptr, res: ptr, repo: string, rev: int,
     }
 
     // Resolve.
-    kind = repos.repos_resolve_kind(repo, rev, dir_path)
+    kind = repos.resolve_kind_at_rev(repo, rev, dir_path)
     if kind != 100 {     // 'd'
         svnserver_respond_error(res, 404, "not a directory")
         return
     }
-    dir_sha = repos.repos_resolve_sha(repo, rev, dir_path)
+    dir_sha = repos.resolve_sha_at_rev(repo, rev, dir_path)
     dir_sha = string.copy(dir_sha)         // TLS snapshot
 
     // Empty body is legitimate — empty dirs have a 0-byte blob and

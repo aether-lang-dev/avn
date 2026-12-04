@@ -2408,8 +2408,8 @@ verify_dir(base: string, repo: string, rev: int, algo: string, rel: string) -> s
     blob = ""
     i = 0
     while i < n {
-        name = list_get_raw(names, i)
-        sha  = list_get_raw(shas, i)
+        name = string.from_ptr(list_get_raw(names, i))!
+        sha  = string.from_ptr(list_get_raw(shas, i))!
         kind_c = intarr_get_unchecked(kinds, i)
         kind_s = "f"
         if kind_c == 100 { kind_s = "d" }
