@@ -3,3 +3,9 @@ name = "avn-aether"
 
 [build]
 link_flags = "-laether_sqlite -lsqlite3 -lz -lssl -lcrypto"
+
+[dependencies]
+"github.com/aether-lang-dev/aether-extra-cryptography" = "v0.1.0"
+
+[dependency-hashes]
+"github.com/aether-lang-dev/aether-extra-cryptography" = "sha256-ca6a7a24defb4878ef99fda3a76fe48df2ce7fd30f8e5a43b4033e757403ec0e"
