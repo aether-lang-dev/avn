@@ -66,23 +66,23 @@ remote_log(base_url: string, repo_name: string) -> ptr {
 }
 remote_log_count (lg: ptr) -> int {
     if lg == null { return 0 }
-    return packed_log_count(lg)
+    return packed_log_count(string.from_ptr(lg)!)
 }
 remote_log_rev   (lg: ptr, i: int) -> int {
     if lg == null { return 0 - 1 }
-    return packed_log_rev(lg, i)
+    return packed_log_rev(string.from_ptr(lg)!, i)
 }
 remote_log_author(lg: ptr, i: int) -> string {
     if lg == null { return "" }
-    return packed_log_author(lg, i)
+    return packed_log_author(string.from_ptr(lg)!, i)
 }
 remote_log_date  (lg: ptr, i: int) -> string {
     if lg == null { return "" }
-    return packed_log_date(lg, i)
+    return packed_log_date(string.from_ptr(lg)!, i)
 }
 remote_log_msg   (lg: ptr, i: int) -> string {
     if lg == null { return "" }
-    return packed_log_msg(lg, i)
+    return packed_log_msg(string.from_ptr(lg)!, i)
 }
 remote_log_free  (lg: ptr) { return 0 }
 
@@ -95,15 +95,15 @@ remote_paths_changed(base_url: string, repo_name: string, rev: int) -> ptr {
 }
 remote_paths_count (P: ptr) -> int {
     if P == null { return 0 }
-    return packed_paths_count(P)
+    return packed_paths_count(string.from_ptr(P)!)
 }
 remote_paths_action(P: ptr, i: int) -> string {
     if P == null { return "" }
-    return packed_paths_action(P, i)
+    return packed_paths_action(string.from_ptr(P)!, i)
 }
 remote_paths_path  (P: ptr, i: int) -> string {
     if P == null { return "" }
-    return packed_paths_path(P, i)
+    return packed_paths_path(string.from_ptr(P)!, i)
 }
 remote_paths_free  (P: ptr) { return 0 }
 
@@ -116,19 +116,19 @@ remote_blame(base_url: string, repo_name: string, rev: int, path: string) -> ptr
 }
 remote_blame_count (B: ptr) -> int {
     if B == null { return 0 }
-    return packed_blame_count(B)
+    return packed_blame_count(string.from_ptr(B)!)
 }
 remote_blame_rev   (B: ptr, i: int) -> int {
     if B == null { return 0 - 1 }
-    return packed_blame_rev(B, i)
+    return packed_blame_rev(string.from_ptr(B)!, i)
 }
 remote_blame_author(B: ptr, i: int) -> string {
     if B == null { return "" }
-    return packed_blame_author(B, i)
+    return packed_blame_author(string.from_ptr(B)!, i)
 }
 remote_blame_text  (B: ptr, i: int) -> string {
     if B == null { return "" }
-    return packed_blame_text(B, i)
+    return packed_blame_text(string.from_ptr(B)!, i)
 }
 remote_blame_free  (B: ptr) { return 0 }
 
@@ -141,23 +141,23 @@ remote_info_rev(base_url: string, repo_name: string, rev: int) -> ptr {
 }
 remote_info_rev_num(I: ptr) -> int {
     if I == null { return 0 - 1 }
-    return packed_info_rev(I)
+    return packed_info_rev(string.from_ptr(I)!)
 }
 remote_info_author(I: ptr) -> string {
     if I == null { return "" }
-    return packed_info_author(I)
+    return packed_info_author(string.from_ptr(I)!)
 }
 remote_info_date  (I: ptr) -> string {
     if I == null { return "" }
-    return packed_info_date(I)
+    return packed_info_date(string.from_ptr(I)!)
 }
 remote_info_msg   (I: ptr) -> string {
     if I == null { return "" }
-    return packed_info_msg(I)
+    return packed_info_msg(string.from_ptr(I)!)
 }
 remote_info_root  (I: ptr) -> string {
     if I == null { return "" }
-    return packed_info_root(I)
+    return packed_info_root(string.from_ptr(I)!)
 }
 remote_info_free  (I: ptr) { return 0 }
 
@@ -170,15 +170,15 @@ remote_get_props(base_url: string, repo_name: string, rev: int, path: string) ->
 }
 remote_props_count(P: ptr) -> int {
     if P == null { return 0 }
-    return packed_props_count(P)
+    return packed_props_count(string.from_ptr(P)!)
 }
 remote_props_name (P: ptr, i: int) -> string {
     if P == null { return "" }
-    return packed_props_name(P, i)
+    return packed_props_name(string.from_ptr(P)!, i)
 }
 remote_props_value(P: ptr, i: int) -> string {
     if P == null { return "" }
-    return packed_props_value(P, i)
+    return packed_props_value(string.from_ptr(P)!, i)
 }
 remote_props_free (P: ptr) { return 0 }
 
@@ -191,15 +191,15 @@ remote_list(base_url: string, repo_name: string, rev: int, path: string) -> ptr 
 }
 remote_list_count(L: ptr) -> int {
     if L == null { return 0 }
-    return packed_list_count(L)
+    return packed_list_count(string.from_ptr(L)!)
 }
 remote_list_name(L: ptr, i: int) -> string {
     if L == null { return "" }
-    return packed_list_name(L, i)
+    return packed_list_name(string.from_ptr(L)!, i)
 }
 remote_list_kind(L: ptr, i: int) -> string {
     if L == null { return "" }
-    return packed_list_kind(L, i)
+    return packed_list_kind(string.from_ptr(L)!, i)
 }
 remote_list_free(L: ptr) { return 0 }
 
@@ -2379,7 +2379,7 @@ verify_dir(base: string, repo: string, rev: int, algo: string, rel: string) -> s
         if aborted == 0 {
             name = list_get_raw(names, i)
             kind_c = intarr_get_unchecked(kinds, i)
-            child_rel = util.path_join_rel(rel, name)
+            child_rel = util.path_join_rel(rel, string.from_ptr(name)!)
             child_sha = ""
             if kind_c == 100 {
                 child_sha = verify_dir(base, repo, rev, algo, child_rel)

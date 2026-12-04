@@ -3721,7 +3721,7 @@ merge_drifted_paths_(repo: string, txn: ptr, drifted: ptr,
     i = 0
     while i < n_drifted {
         path = list_get_raw(drifted, i)
-        slot = txn_find_slot_(txn, path)
+        slot = txn_find_slot_(txn, string.from_ptr(path)!)
         if slot < 0 {
             // Path drifted but no matching txn slot — defensive fail-safe.
             conflicts = conflicts + 1

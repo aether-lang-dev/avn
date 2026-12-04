@@ -594,27 +594,27 @@ wc_node_handle(packed: string) -> ptr {
 
 wc_node_path     (n: ptr) -> string {
     if n == null { return "" }
-    return node_path(n)
+    return node_path(string.from_ptr(n)!)
 }
 wc_node_kind     (n: ptr) -> int {
     if n == null { return 0 - 1 }
-    return node_kind(n)
+    return node_kind(string.from_ptr(n)!)
 }
 wc_node_base_rev (n: ptr) -> int {
     if n == null { return 0 - 1 }
-    return node_base_rev(n)
+    return node_base_rev(string.from_ptr(n)!)
 }
 wc_node_base_sha1(n: ptr) -> string {
     if n == null { return "" }
-    return node_base_sha1(n)
+    return node_base_sha1(string.from_ptr(n)!)
 }
 wc_node_state    (n: ptr) -> int {
     if n == null { return 0 - 1 }
-    return node_state(n)
+    return node_state(string.from_ptr(n)!)
 }
 wc_node_conflicted(n: ptr) -> int {
     if n == null { return 0 }
-    return node_conflicted(n)
+    return node_conflicted(string.from_ptr(n)!)
 }
 wc_node_free     (n: ptr) { return 0 }
 
@@ -627,31 +627,31 @@ wc_nodelist_handle(packed: string) -> ptr {
 
 wc_nodelist_count    (L: ptr) -> int {
     if L == null { return 0 }
-    return node_count(L)
+    return node_count(string.from_ptr(L)!)
 }
 wc_nodelist_path     (L: ptr, i: int) -> string {
     if L == null { return "" }
-    return node_path_at(L, i)
+    return node_path_at(string.from_ptr(L)!, i)
 }
 wc_nodelist_kind     (L: ptr, i: int) -> int {
     if L == null { return 0 - 1 }
-    return node_kind_at(L, i)
+    return node_kind_at(string.from_ptr(L)!, i)
 }
 wc_nodelist_base_rev (L: ptr, i: int) -> int {
     if L == null { return 0 - 1 }
-    return node_base_rev_at(L, i)
+    return node_base_rev_at(string.from_ptr(L)!, i)
 }
 wc_nodelist_base_sha1(L: ptr, i: int) -> string {
     if L == null { return "" }
-    return node_base_sha1_at(L, i)
+    return node_base_sha1_at(string.from_ptr(L)!, i)
 }
 wc_nodelist_state    (L: ptr, i: int) -> int {
     if L == null { return 0 - 1 }
-    return node_state_at(L, i)
+    return node_state_at(string.from_ptr(L)!, i)
 }
 wc_nodelist_conflicted(L: ptr, i: int) -> int {
     if L == null { return 0 }
-    return node_conflicted_at(L, i)
+    return node_conflicted_at(string.from_ptr(L)!, i)
 }
 wc_nodelist_free     (L: ptr) { return 0 }
 
@@ -4044,15 +4044,15 @@ wc_statuslist_handle(packed: string) -> ptr {
 
 wc_statuslist_count(L: ptr) -> int {
     if L == null { return 0 }
-    return statuslist_count(L)
+    return statuslist_count(string.from_ptr(L)!)
 }
 wc_statuslist_path (L: ptr, i: int) -> string {
     if L == null { return "" }
-    return statuslist_path_at(L, i)
+    return statuslist_path_at(string.from_ptr(L)!, i)
 }
 wc_statuslist_code (L: ptr, i: int) -> int {
     if L == null { return 0 - 1 }
-    return statuslist_code_at(L, i)
+    return statuslist_code_at(string.from_ptr(L)!, i)
 }
 wc_statuslist_free (L: ptr) { return 0 }
 
@@ -4065,15 +4065,15 @@ wc_proplist_handle(packed: string) -> ptr {
 
 wc_proplist_count(L: ptr) -> int {
     if L == null { return 0 }
-    return proplist_count(L)
+    return proplist_count(string.from_ptr(L)!)
 }
 wc_proplist_name (L: ptr, i: int) -> string {
     if L == null { return "" }
-    return proplist_name_at(L, i)
+    return proplist_name_at(string.from_ptr(L)!, i)
 }
 wc_proplist_value(L: ptr, i: int) -> string {
     if L == null { return "" }
-    return proplist_value_at(L, i)
+    return proplist_value_at(string.from_ptr(L)!, i)
 }
 wc_proplist_free (L: ptr) { return 0 }
 
