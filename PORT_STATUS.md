@@ -655,8 +655,8 @@ Implemented:
   reverse ranges of the same rev cancel out, empty results remove the
   property entirely.
 - `avnadmin create/dump/load` with portable dump round-trip
-- Per-repo pluggable content-address hash: sha1 (default) or sha256 via
-  `avnadmin create PATH --algos sha256`. Format file records the choice.
+- Per-repo pluggable content-address hash: sha256 (default), sha384 or
+  sha512 via `avnadmin create PATH --algos ...`; SHA-1 dropped. Format file records the choice.
   Server advertises via GET /info; clients adapt at checkout time and
   persist the algo in wc.db so pristine + change-detection use the same
   hash the server does. Golden list enforced at create time.
@@ -737,8 +737,8 @@ and an Aether wrapper/driver. Tests are either in-language `.ae` or
 ## Design choices the plan gave us, and we kept
 
 - **Clean-sheet storage:** not byte-compatible with reference avn's
-  FSFS. Our `$repo/reps/aa/bb/<sha1>.rep` layout is simpler and uses
-  content-addressable SHA-1 keys directly.
+  FSFS. Our `$repo/reps/aa/bb/<hash>.rep` layout is simpler and uses
+  content-addressable SHA-256 keys directly (SHA-1 until it was dropped).
 - **Single RA, no plugin loader:** one wire protocol, no `ra_serf` /
   `ra_svn` / `ra_local` multiplexing.
 - **REST + JSON + base64:** no WebDAV/DeltaV. Our five endpoints fit

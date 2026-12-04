@@ -75,15 +75,17 @@ but diverges freely on the plumbing where doing so pays off.
 ### Storage
 
 - **Content-addressable rep store** at `$repo/reps/aa/bb/<sha>.rep`
-  with `Z` (zlib) or `R` (raw) header byte. SHA-1 by default, SHA-256
-  selectable at repo-create time; format file records the choice.
-- **Per-repo pluggable hash:** `avnadmin create PATH --algos sha256`.
+  with `Z` (zlib) or `R` (raw) header byte. SHA-256 by default; SHA-384
+  or SHA-512 selectable at repo-create time; format file records the
+  choice. No SHA-1: the content hash is the dedup key, and two files with
+  one SHA-1 would be stored as one blob.
+- **Per-repo pluggable hash:** `avnadmin create PATH --algos sha512`.
   Server advertises via `GET /info`; clients adapt at checkout time
   and persist the algo in `wc.db`. Golden list enforced at create
   time — you can't open a repo whose hash your build doesn't support.
-- **Multi-algo secondary hashes** (Phase 7.5): add SHA-256 to an
-  existing SHA-1 repo so you can migrate gradually. `avn verify
-  --secondaries` cross-checks both.
+- **Multi-algo secondary hashes** (Phase 7.5): keep a second hash
+  beside the primary (`--algos sha256,sha512`), for a later move to a
+  stronger primary. `avn verify --secondaries` cross-checks both.
 - **Merkle verification with per-user redaction** (Phase 7.1): a
   restricted user's recomputed root hash matches what the server
   reports, even though the tree they see has denied subtrees

@@ -58,7 +58,7 @@ Why hidden:
 | `merges.db` | git notes under `refs/notes/avn-merges` | (or stays sqlite — see §5) |
 | rep-cache.db | replaced by pack-bitmap / git-index | git's own indices fill the same role |
 | ACL blob | git blob, referenced from a sidecar ref `refs/avn-acls/<branch>` | not in the commit DAG; avn-server-only |
-| primary/secondary hash algos | `core.repositoryFormatVersion` extension; primary = SHA-1 or SHA-256 native | git supports SHA-256 since 2.42 |
+| primary/secondary hash algos | `core.repositoryFormatVersion` extension; primary = SHA-256 native | git supports SHA-256 since 2.42; avn has no SHA-1 |
 
 The Merkle structure is identical: file → tree → commit, each
 identified by its own content hash. avn's `verify` walks the same
@@ -70,8 +70,8 @@ avn currently writes a primary hash plus N secondaries (sec-table in
 rep-cache.db) — fan-out lookup by any configured algo. git natively
 supports SHA-1 and SHA-256, one per repo (not both). Options:
 
-(a) **Pick one per repo** — initialise as a SHA-256 git repo if avn's
-configured primary is SHA-256, else SHA-1. Lose the multi-algo
+(a) **Pick one per repo** — initialise as a SHA-256 git repo (avn's
+primary is always SHA-256 now; it has no SHA-1). Lose the multi-algo
 property entirely; avn's secondary-hash compatibility (clients
 speaking the old algo) needs a translation table maintained
 out-of-band.

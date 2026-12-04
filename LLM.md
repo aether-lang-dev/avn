@@ -67,8 +67,8 @@ diverge freely on plumbing where doing so paid off.
   key, and no Subversion client or dump format needs it). `avnadmin create`
   defaults to sha256 and `--algos` takes sha256/sha384/sha512; std's
   `cryptography.hash_hex` refuses "sha1" anyway (aether#3976), so a SHA-1
-  path fails rather than computing. Identifiers still say `sha1`
-  (`base_sha1`, `root_sha1`, the wc.db column) for what is any content hash.
+  path fails rather than computing. Names say hash (`base_hash`,
+  `root_hash`, the wc.db `base_hash` column, `content_hash`).
 - **aeb** (formerly "aetherBuild"): `~/scm/aeb/`. Provides `aeb`, the
   build driver. `aeb --init` creates the `.aeb/lib/*` symlinks for the
   shipped SDKs (build, aether, bash, …). No port-local SDK any more
