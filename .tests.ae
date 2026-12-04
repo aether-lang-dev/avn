@@ -18,13 +18,14 @@ extern list_add_raw(list: ptr, item: ptr) -> int
 // LLM.md "Test-module toolchain floor"). Without this, a stale
 // toolchain fails deep inside std-module compiles with misleading
 // errors (or worse: pre-0.612 run_summary makes green drivers exit
-// with garbage). Floor: 0.613.0.
+// with garbage). Floor: 0.965.0 (aether#3976: SHA-1 from
+// aether-extra-cryptography).
 _toolchain_floor_ok() -> int {
     script = "v=$(ae --version 2>/dev/null | grep -oE '[0-9]+[.][0-9]+[.][0-9]+' | head -1); "
     script = string.concat(script, "test -n \"$v\" || exit 1; ")
     script = string.concat(script, "set -- $(echo $v | tr . ' '); ")
     script = string.concat(script, "test $1 -gt 0 && exit 0; ")
-    script = string.concat(script, "test $2 -ge 613 && exit 0; exit 1")
+    script = string.concat(script, "test $2 -ge 965 && exit 0; exit 1")
     argv = list_new()
     list_add_raw(argv, "-c")
     list_add_raw(argv, script)
@@ -35,8 +36,8 @@ _toolchain_floor_ok() -> int {
 
 aeb(cap, os) {
     if _toolchain_floor_ok() == 0 {
-        println("avn: the `ae` on PATH is below this repo's floor (0.613.0) or missing.")
-        println("avn: refresh with `make install PREFIX=$HOME/.local` from ~/scm/aether,")
+        println("avn: the `ae` on PATH is below this repo's floor (0.965.0) or missing.")
+        println("avn: refresh with `ae upgrade` (or put ~/scm/aether/build first on PATH),")
         println("avn: then check `ae --version`. See LLM.md 'Test-module toolchain floor'.")
         exit(1)
     }

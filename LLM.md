@@ -58,10 +58,19 @@ diverge freely on plumbing where doing so paid off.
 ## Companion repos
 
 - **Aether language**: `~/scm/aether/`. Toolchain (`ae`, `aetherc`)
-  installed at `~/.local/bin/` (needs ≥ 0.613.0 — see test-framework
-  note below; refresh with `make install PREFIX=$HOME/.local` from
-  `~/scm/aether/`). New language features land upstream; check
+  installed at `~/.aether/bin/` by the release installer and kept current
+  with `ae upgrade` (needs ≥ 0.965.0 — see the toolchain floor below). To
+  test against Aether's main instead, put `~/scm/aether/build` first on
+  PATH. New language features land upstream; check
   `~/scm/aether/CHANGELOG.md` `[current]` when Paul mentions one.
+- **aether-extra-cryptography**: SHA-1 left Aether's std (aether#3976);
+  `working_copy`, `client.local_hash` and `ffi/openssl.crypto_hash_hex`
+  take it from this package (`extra.cryptography.legacy.digest`), pinned
+  in `aether.toml` (`ae add` fetches it to `~/.aether/packages`). aeb
+  compiles with aetherc directly and does not yet put aether.toml's
+  dependencies on the module path: until it does, link the package into
+  the project's lib/ (`ln -s ~/.aether/packages/github.com/aether-lang-dev/aether-extra-cryptography/extra lib/extra`,
+  not committed).
 - **aeb** (formerly "aetherBuild"): `~/scm/aeb/`. Provides `aeb`, the
   build driver. `aeb --init` creates the `.aeb/lib/*` symlinks for the
   shipped SDKs (build, aether, bash, …). No port-local SDK any more
@@ -227,11 +236,13 @@ repo creation and server lifecycle inline. Don't migrate them.
   need `import std.os (os_getenv)` and call them unqualified.
   Compile error reads "Undefined function 'os.os_getenv'."
 - **Test-module toolchain floor.** `std.spec`, `std.os.testing` and
-  `std.http.client.httptest` need Aether ≥ 0.539.0 (and the repo floors at 0.613.0: weak aether_lib_meta (#1590), the #1598 collision-rename fix the extern bridges lean on, and 0.612's run_summary-returns-verdict contract — drivers `return spec.run_summary(fw)`, which on older aether hands back garbage on green suites). A stale
-  `~/.local/bin/ae` shadows a newer `/usr/local/bin/ae` on PATH and
-  fails with `Undefined variable 'retry_budget_ns'`-style errors
-  inside the std modules. Check `ae --version`; refresh the user
-  prefix from `~/scm/aether/` (`make install PREFIX=$HOME/.local`).
+  `std.http.client.httptest` need Aether ≥ 0.539.0 (and the repo floors at 0.965.0: the legacy hashes' move to
+  aether-extra-cryptography (aether#3976), the byte[] slice forms of the
+  (data, length) calls, --emit=lib's `extern` capability, and, from
+  0.612/0.613, the run_summary-returns-verdict contract — drivers
+  `return spec.run_summary(fw)`). The root `.tests.ae` probes `ae
+  --version` against it. A stale `ae` earlier on PATH fails deep inside
+  std modules; check `ae --version` and `ae upgrade`.
 - **`extern list_new` collides with the test modules' import.** Spec
   declares `extern list_new` / `extern list_add_raw` in its module.
   When a driver also declares them at module scope, aetherc emits
