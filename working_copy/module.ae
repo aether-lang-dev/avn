@@ -23,6 +23,7 @@
 import contrib.sqlite
 import std.collections
 import std.cryptography
+import extra.cryptography.legacy.digest as legacy
 import std.encoding
 import std.fs
 import std.io
@@ -2426,13 +2427,14 @@ wc_hash_algo(wc_root: string) -> string {
 wc_hash_bytes(wc_root: string, data: string, length: int) -> string {
     algo = wc_hash_algo(wc_root)
     if string.equals(algo, "sha256") == 1 {
-        digest, err = cryptography.sha256_hex(data, length)
+        digest, err = cryptography.sha256_hex(string.bytes(data)[0..length])
         if string.length(err) > 0 { return "" }
         return digest
     }
     // sha1 is the default for anything else (including "sha1" and
-    // legacy empty).
-    digest, err = cryptography.sha1_hex(data, length)
+    // legacy empty). SHA-1 left Aether's std (aether#3976) for the
+    // aether-extra-cryptography package; Subversion still names it.
+    digest, err = legacy.sha1_hex(string.bytes(data)[0..length])
     if string.length(err) > 0 { return "" }
     return digest
 }
