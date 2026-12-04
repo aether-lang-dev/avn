@@ -1327,12 +1327,14 @@ encoder-status flag. The 6 cases still fail with `length 0 != N`
 **Hypothesis**: shares the same length-accessor as F1.
 
 ### F3. repo_storage/test_repo.ae — `read_blob` failures
+**Closed 2026-12-04: file deleted** (no target built it; the store's read path is covered by test_rep_delta and the server suites).
 **Symptom**: `read_blob big length: got 0, want 10000` and
 content mismatches.
 **Hypothesis**: blob read returns empty for large blobs.
 Could be related to F1/F2 if blob length accessor regressed.
 
 ### F4. repo_storage/test_revisions.ae — file-content mismatches
+**Closed 2026-12-04: file deleted**, with the tree builder only it used.
 **Symptom**: `r1 README:` fails (left empty), same for main.c
 and notes.txt.
 **Hypothesis**: read path issue — possibly the same

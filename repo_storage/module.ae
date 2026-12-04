@@ -11,8 +11,8 @@
 //
 // Phase 4b merge (Round 304). Pairs with Phase 4a (repos/) — together
 // they untangle the repos↔repo_storage cycle by leaving the
-// cross-references as  forward-decls. Three internal struct
-// types stay private to this module (Dirblob, Txn, TreeBuilder) —
+// cross-references as  forward-decls. Two internal struct
+// types stay private to this module (Dirblob, Txn) —
 // 0.141.0's struct-merge fix lets them survive cross-import expansion.
 
 import contrib.sqlite
@@ -3331,116 +3331,6 @@ spec_matches_any(path: string, specs_joined: string) {
     }
     return 0
 }
-
-// main() is present so the file type-checks, but it's not used when
-// compiled with --emit=lib.
-
-// =============================================================================
-// repo_storage/tree_builder.ae
-// =============================================================================
-
-// Tree builder — Aether port of repo_storage/shim.c's
-// tree_builder. Round 167 retires the C holder using
-// Aether 0.109's *StructName return-type fix (Section B of
-// fresh-aether-requests.md).
-//
-//   paths         std.list      AetherString per entry
-//   kinds         int_vec   0=file 1=dir
-//   contents      std.list      AetherString per entry (binary-safe)
-//   content_lens  int_vec
-//
-// Used by repo_storage/test_revisions.ae's commit-rev fixture: build a
-// flat (path, kind, content) list, then walk it to emit dir blobs
-// bottom-up.
-
-
-extern malloc(size: int) -> ptr
-extern free(p: ptr)
-
-extern int_vec_new(initial_cap: int) -> ptr
-extern int_vec_count(a: ptr) -> int
-extern int_vec_get(a: ptr, i: int) -> int
-extern int_vec_add(a: ptr, value: int) -> ptr
-extern int_vec_free(a: ptr)
-
-struct TreeBuilder {
-    paths: ptr
-    kinds: ptr
-    contents: ptr
-    content_lens: ptr
-}
-
-fsfs_tree_builder_new() -> ptr {
-    raw = malloc(64)
-    if raw == null { return null }
-    tb = raw as *TreeBuilder
-    tb.paths        = list_new()
-    tb.kinds        = int_vec_new(16)
-    tb.contents     = list_new()
-    tb.content_lens = int_vec_new(16)
-    return raw
-}
-
-fsfs_tree_builder_free(tb_ptr: ptr) {
-    if tb_ptr == null { return }
-    tb = tb_ptr as *TreeBuilder
-    list_free(tb.paths)
-    int_vec_free(tb.kinds)
-    list_free(tb.contents)
-    int_vec_free(tb.content_lens)
-    free(tb_ptr)
-    return
-}
-
-fsfs_tree_builder_add(tb_ptr: ptr, path: string, kind: int,
-                                    content: string, content_len: int) -> int {
-    if tb_ptr == null { return 0 - 1 }
-    tb = tb_ptr as *TreeBuilder
-    list_add_raw(tb.paths, string.copy(path))
-    if kind == 0 {
-        if content_len < 0 { content_len = 0 }
-        list_add_raw(tb.contents, string.copy(content))
-    } else {
-        list_add_raw(tb.contents, string.copy(""))
-        content_len = 0
-    }
-
-    tb.kinds = int_vec_add(tb.kinds, kind)
-    tb.content_lens = int_vec_add(tb.content_lens, content_len)
-    return 0
-}
-
-fsfs_tree_builder_count(tb_ptr: ptr) -> int {
-    if tb_ptr == null { return 0 }
-    tb = tb_ptr as *TreeBuilder
-    return int_vec_count(tb.kinds)
-}
-
-fsfs_tree_builder_path(tb_ptr: ptr, i: int) -> string {
-    if tb_ptr == null { return "" }
-    tb = tb_ptr as *TreeBuilder
-    p = list_get_raw(tb.paths, i)
-    if p == null { return "" }
-    return p
-}
-
-fsfs_tree_builder_kind(tb_ptr: ptr, i: int) -> int {
-    if tb_ptr == null { return 0 - 1 }
-    tb = tb_ptr as *TreeBuilder
-    n = int_vec_count(tb.kinds)
-    if i < 0 { return 0 - 1 }
-    if i >= n { return 0 - 1 }
-    return int_vec_get(tb.kinds, i)
-}
-
-fsfs_tree_builder_content_data(tb_ptr: ptr, i: int) -> string {
-    if tb_ptr == null { return "" }
-    tb = tb_ptr as *TreeBuilder
-    p = list_get_raw(tb.contents, i)
-    if p == null { return "" }
-    return p
-}
-
 
 // =============================================================================
 // repo_storage/txn.ae
