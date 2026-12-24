@@ -59,7 +59,7 @@ diverge freely on plumbing where doing so paid off.
 
 - **Aether language**: `~/scm/aether/`. Toolchain (`ae`, `aetherc`)
   installed at `~/.aether/bin/` by the release installer and kept current
-  with `ae upgrade` (needs ≥ 0.1020.0 — see the toolchain floor below). To
+  with `ae upgrade` (needs ≥ 0.1023.0 — see the toolchain floor below). To
   test against Aether's main instead, put `~/scm/aether/build` first on
   PATH. New language features land upstream; check
   `~/scm/aether/CHANGELOG.md` `[current]` when Paul mentions one.
@@ -234,7 +234,7 @@ repo creation and server lifecycle inline. Don't migrate them.
   need `import std.os (os_getenv)` and call them unqualified.
   Compile error reads "Undefined function 'os.os_getenv'."
 - **Test-module toolchain floor.** `std.spec`, `std.os.testing` and
-  `std.http.client.httptest` need Aether ≥ 0.539.0 (and the repo floors at 0.1020.0, tracking the current release; the first floor was 0.965.0: std.cryptography refusing SHA-1
+  `std.http.client.httptest` need Aether ≥ 0.539.0 (and the repo floors at 0.1023.0, tracking the current release; the first floor was 0.965.0: std.cryptography refusing SHA-1
   (aether#3976), the byte[] slice forms of the
   (data, length) calls, --emit=lib's `extern` capability, and, from
   0.612/0.613, the run_summary-returns-verdict contract — drivers
